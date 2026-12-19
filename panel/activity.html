@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Agent Activity</title>
+    <link rel="stylesheet" href="./activity.css">
+    <script src="./activity.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Agent Activity</h1>
+        <button id="refresh" type="button">Refresh</button>
+      </header>
+      <p id="status" role="status">Loading Agent Session History…</p>
+      <section id="dashboard" hidden>
+        <div class="totals">
+          <article><span>Sessions</span><strong id="session-count">0</strong></article>
+          <article><span>Messages</span><strong id="message-count">0</strong></article>
+          <article><span>Tokens</span><strong id="token-count">0</strong></article>
+          <article><span>Running</span><strong id="running-count">0</strong></article>
+        </div>
+        <p id="truncated" class="notice" hidden>Orca limited the history returned. Totals include only the sessions provided by Orca.</p>
+        <section>
+          <h2>By agent</h2>
+          <div id="agents" class="agents"></div>
+        </section>
+        <section>
+          <h2>Recent sessions</h2>
+          <div id="sessions" class="sessions"></div>
+        </section>
+        <footer id="updated"></footer>
+      </section>
+    </main>
+  </body>
+</html>
