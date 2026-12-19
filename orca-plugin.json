@@ -3,9 +3,31 @@
   "execution": "trusted-worker",
   "id": "context-intelligence",
   "name": "Context Intelligence",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "On-device context/cache analytics; quota-only requests for six agents, no transcripts.",
   "license": "MIT",
+  "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "The Context panel splitting an agent's context window by tool, beside its turn history and biggest tool results"
+  },
+  "screenshots": [
+    {
+      "path": "images/screenshot-overview.png",
+      "alt": "The Overview tab: context used, split into terminal output, files, system prompt and more, with cache, cost and quota",
+      "caption": "What fills the context window"
+    },
+    {
+      "path": "images/screenshot-cache.png",
+      "alt": "The History tab charting each call with the top context hogs, and the Cache tab showing how long the cache stays warm",
+      "caption": "The calls that cost you"
+    },
+    {
+      "path": "images/screenshot-light.png",
+      "alt": "The Context panel and the Agent Activity panel in a light theme",
+      "caption": "Every agent, light or dark"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.259"
   },

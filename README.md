@@ -2,6 +2,10 @@
 
 A native Orca sidebar for context, cache, token, and cost telemetry from supported agent session logs.
 
+![The Context panel beside its turn history](images/cover.png)
+
+Install it from Orca's community plugins (Settings → Plugins), or with `orca plugin install souhhcong.context-intelligence --catalog community`.
+
 ## Telemetry
 
 - **Activity panel:** Orca's normalized Agent Session History supplies aggregate token and message totals for all agents Orca exposes, without provider-specific parsing.
@@ -30,6 +34,8 @@ orca plugin validate .
 ```
 
 The Playwright UI suite runs in Chromium; install its browser once with `npx playwright install chromium`.
+
+The marketplace images in `images/` are the real panels fed a made-up session; regenerate them with `node scripts/listing-images.mjs`. To release, bump `version` in `orca-plugin.json` and push a matching `vX.Y.Z` tag: the community catalog lists the newest tag.
 
 Provider adapters are vendored from Orca Turn Metrics under `vendor/orca-turn-metrics/`; its MIT license is included there. Third-party notices are in `THIRD_PARTY_NOTICES.md`.
 

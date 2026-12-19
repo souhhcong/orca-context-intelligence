@@ -509,7 +509,7 @@ function requestCodexRateLimits({ spawnProcess = spawn, timeoutMs = CODEX_REQUES
     void (async () => {
       try {
         await sendRequest(1, 'initialize', {
-          clientInfo: { name: 'orca-context-intelligence', version: '0.2.0' },
+          clientInfo: { name: 'orca-context-intelligence', version: '0.3.0' },
           capabilities: { experimentalApi: true }
         });
         child.stdin.write(`${JSON.stringify({ method: 'initialized' })}\n`);
