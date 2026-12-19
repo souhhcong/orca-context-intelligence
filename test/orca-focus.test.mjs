@@ -50,7 +50,9 @@ test('returns null when the state is missing or not as expected', (t) => {
   const otherSchema = mkdtempSync(join(tmpdir(), 'ci-orca-schema-'));
   t.after(() => rmSync(otherSchema, { recursive: true, force: true }));
   mkdirSync(join(otherSchema, 'profiles', 'local-default'), { recursive: true });
-  new DatabaseSync(join(otherSchema, 'profiles', 'local-default', 'profile-state.db')).exec('CREATE TABLE renamed (x)');
+  const renamed = new DatabaseSync(join(otherSchema, 'profiles', 'local-default', 'profile-state.db'));
+  renamed.exec('CREATE TABLE renamed (x)');
+  renamed.close();
   assert.equal(readOrcaFocus({ userDataDir: otherSchema }), null);
 });
 
@@ -74,5 +76,5 @@ test('finds Orca\'s data folder on each platform', () => {
   assert.equal(orcaUserDataDir({ home: '/Users/u', platform: 'darwin', env: {} }), '/Users/u/Library/Application Support/orca');
   assert.equal(orcaUserDataDir({ home: '/home/u', platform: 'linux', env: {} }), '/home/u/.config/orca');
   assert.equal(orcaUserDataDir({ home: '/home/u', platform: 'linux', env: { XDG_CONFIG_HOME: '/x' } }), '/x/orca');
-  assert.equal(orcaUserDataDir({ home: 'C:\\Users\\u', platform: 'win32', env: { APPDATA: 'C:\\Users\\u\\AppData\\Roaming' } }), join('C:\\Users\\u\\AppData\\Roaming', 'orca'));
+  assert.equal(orcaUserDataDir({ home: 'C:\\Users\\u', platform: 'win32', env: { APPDATA: 'C:\\Users\\u\\AppData\\Roaming' } }), 'C:\\Users\\u\\AppData\\Roaming\\orca');
 });

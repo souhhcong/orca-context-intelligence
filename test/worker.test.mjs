@@ -120,19 +120,24 @@ test('asks Orca for the focused workspace when listing sessions', async () => {
   activate(orca);
   // An empty home, so listing reads no real session files.
   const previousHome = process.env.HOME;
-  process.env.HOME = mkdtempSync(join(tmpdir(), 'ci-worker-'));
+  const previousProfile = process.env.USERPROFILE;
+  process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), 'ci-worker-'));
   try {
     const result = await handlers.get('context.sessions')({ limit: 1 }, { signal: new AbortController().signal });
     assert.deepEqual(calls.sort(), ['agent.listSessions', 'workspace.readContext']);
     assert.equal(result.current, '');
   } finally {
-    process.env.HOME = previousHome;
+    // Assigning undefined would store the string "undefined".
+    for (const [name, value] of [['HOME', previousHome], ['USERPROFILE', previousProfile]]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   }
 });
 
 test('follows the agent tab Orca has focused, over the fresher transcript', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ci-focused-tab-'));
-  const saved = { HOME: process.env.HOME, ORCA_USER_DATA_PATH: process.env.ORCA_USER_DATA_PATH };
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ORCA_USER_DATA_PATH: process.env.ORCA_USER_DATA_PATH };
   const savedSources = Object.fromEntries(SOURCE_ENV.map((name) => [name, process.env[name]]));
   for (const name of SOURCE_ENV) delete process.env[name];
   t.after(() => {
@@ -146,7 +151,8 @@ test('follows the agent tab Orca has focused, over the fresher transcript', asyn
   const now = Date.now();
   const claudeId = fixture('claude').write(home, clock(now - 60 * 60_000));
   const codexId = fixture('codex').write(home, clock(now));
-  process.env.HOME = home;
+  // os.homedir() reads USERPROFILE on Windows.
+  process.env.HOME = process.env.USERPROFILE = home;
 
   const handlers = new Map();
   const orca = {

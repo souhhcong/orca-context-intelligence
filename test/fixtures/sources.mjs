@@ -420,7 +420,7 @@ export const FIXTURES = [
           agent(t.iso.C, CALLS.C)
         ]
       };
-      file(join(home, '.local', 'share', 'devin', 'cli', 'transcripts', `${id}.json`), JSON.stringify(transcript), t.at.end);
+      file(join(home, ...(process.platform === 'win32' ? ['AppData', 'Roaming'] : ['.local', 'share']), 'devin', 'cli', 'transcripts', `${id}.json`), JSON.stringify(transcript), t.at.end);
       return id;
     }
   },
@@ -579,5 +579,7 @@ export const SOURCE_ENV = [
   'DSH_HOME', 'DSH_SESSIONS_DIR', 'HERMES_HOME', 'JCODE_HOME', 'KIMI_CODE_HOME', 'MUSE_SESSIONS_DIR',
   'OMP_CODING_AGENT_DIR', 'OPENCLAW_STATE_DIR', 'OPENCODE_DB', 'PI_CODING_AGENT_DIR',
   'PRIME_AGENT_CODING_AGENT_DIR', 'PRIME_AGENT_CODING_AGENT_SESSION_DIR', 'PRIME_AGENT_SESSION_DIR',
-  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'ZCODE_DB_PATH'
+  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'ZCODE_DB_PATH',
+  // Windows' data folder: adapters fall back to <home>\\AppData\\Roaming without it.
+  'APPDATA'
 ];

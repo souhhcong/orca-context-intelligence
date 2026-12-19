@@ -18,16 +18,17 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 
 const require = createRequire(import.meta.url);
 let DatabaseSync = null;
 
 export function orcaUserDataDir({ home = homedir(), platform = process.platform, env = process.env } = {}) {
   if (env.ORCA_USER_DATA_PATH) return env.ORCA_USER_DATA_PATH;
-  if (platform === 'darwin') return join(home, 'Library', 'Application Support', 'orca');
-  if (platform === 'win32') return join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'orca');
-  return join(env.XDG_CONFIG_HOME || join(home, '.config'), 'orca');
+  // Joined the way the given platform writes paths, not the one this runs on.
+  if (platform === 'win32') return win32.join(env.APPDATA || win32.join(home, 'AppData', 'Roaming'), 'orca');
+  if (platform === 'darwin') return posix.join(home, 'Library', 'Application Support', 'orca');
+  return posix.join(env.XDG_CONFIG_HOME || posix.join(home, '.config'), 'orca');
 }
 
 function withDatabase(path, read) {
