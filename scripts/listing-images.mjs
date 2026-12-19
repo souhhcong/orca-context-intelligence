@@ -244,6 +244,9 @@ async function shootContent(page, path) {
   await page.screenshot({ path, fullPage: true, clip: { x: 0, y: 0, width: page.viewportSize().width, height } });
 }
 
+/** CSS px of each README preview: down to the breakdown's end on Overview. */
+const PREVIEW_HEIGHT = 560;
+
 /** Screenshots of the panels at Orca's sidebar width, saved as PNGs in shotDir. */
 async function shootPanels(browser, base, data) {
   const shots = {};
@@ -254,16 +257,17 @@ async function shootPanels(browser, base, data) {
     await page.goto(`${base}/panel/index.html?orca-theme=${theme}&conversationId=${encodeURIComponent(data.conversationId)}`);
     await page.locator('#model-name').waitFor();
     await page.waitForTimeout(600);
-    const full = join(shotDir, `context-${theme}.png`);
-    await shootContent(page, full);
-    shots[`context-${theme}`] = full;
-    for (const tab of ['history', 'cache']) {
-      {
-        await page.locator(`#tabbtn-${tab}`).click();
-        await page.waitForTimeout(500);
-        const path = join(shotDir, `${tab}-${theme}.png`);
-        await shootContent(page, path);
-        shots[`${tab}-${theme}`] = path;
+    for (const tab of ['overview', 'history', 'cache']) {
+      await page.locator(`#tabbtn-${tab}`).click();
+      await page.waitForTimeout(500);
+      const name = tab === 'overview' ? 'context' : tab;
+      const path = join(shotDir, `${name}-${theme}.png`);
+      await shootContent(page, path);
+      shots[`${name}-${theme}`] = path;
+      // The README's previews: each tab, all the same height.
+      if (theme === 'dark' && !panelsOnly) {
+        mkdirSync(outDir, { recursive: true });
+        await page.screenshot({ path: join(outDir, `preview-${tab}.png`), clip: { x: 0, y: 0, width: 440, height: PREVIEW_HEIGHT } });
       }
     }
     {

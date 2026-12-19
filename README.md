@@ -1,44 +1,54 @@
+<div align="center">
+
+<img src="images/icon.png" alt="Context Intelligence logo" width="76" height="76" />
+
 # Context Intelligence for Orca
 
-A native Orca sidebar for context, cache, token, and cost telemetry from supported agent session logs.
+**See what fills your coding agent's context window, why the prompt cache missed, when it will compact, and what each session costs, right in Orca's sidebar. 0 extra LLM tokens.**
 
-![The Context panel beside its turn history](images/cover.png)
+[![CI](https://github.com/souhhcong/orca-context-intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/souhhcong/orca-context-intelligence/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/tag/souhhcong/orca-context-intelligence?label=version&color=4c8bf5)](https://github.com/souhhcong/orca-context-intelligence/tags)
+[![Zero Runtime Dependencies](https://img.shields.io/badge/runtime%20dependencies-zero-22c55e)](package.json)
+[![LLM Overhead](https://img.shields.io/badge/LLM_overhead-0_tokens-4c8bf5)](docs/MANUAL.md#local-data-and-permissions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-a1a1aa)](LICENSE)
 
-Install it from Orca's community plugins (Settings → Plugins), or with `orca plugin install souhhcong.context-intelligence --catalog community`.
+<br />
 
-## Telemetry
+<img src="images/preview-overview.png" alt="Context Intelligence Overview tab" width="270" />
+<img src="images/preview-history.png" alt="Context Intelligence History tab" width="270" />
+<img src="images/preview-cache.png" alt="Context Intelligence Cache tab" width="270" />
 
-- **Activity panel:** Orca's normalized Agent Session History supplies aggregate token and message totals for all agents Orca exposes, without provider-specific parsing.
-- **Antigravity:** uses the existing Context Intelligence parser for context breakdowns, cache misses and TTL learning, compaction analysis, cost, subagent rollups, and live account quota. Quota is refreshed with `agy usage --json`; session transcripts are not passed to that command.
-- **Codex:** reads native account rate limits through Codex's read-only `app-server` `account/rateLimits/read` request. The request uses Codex's existing local login and does not submit a prompt.
-- **Claude Code, Gemini CLI, GitHub Copilot, and Kimi:** issue account-usage requests through their quota endpoints using existing local sign-in state. These requests retrieve usage data only and never submit prompts.
-- **Other supported local logs:** uses provider-reported input, cached-input, cache-write, reasoning, output, model, and timing metrics to build turn history, cache and TTL analysis, context estimates, and cost estimates. The context bar separates new input, cached input, and cache writes where the provider reports them; source logs do not expose Antigravity's file/tool category attribution or context hogs.
-- **Current sources:** Antigravity, Claude Code, Codex, OpenCode, Gemini CLI, pi, Hermes, DeepSeek Harness, ZCode, GitHub Copilot, OMP, Prime Agent, OpenClaw, Qoder CLI, Kimi, Muse, Devin, Jcode, Droid, and Qwen Code.
-- The provider picker scans up to 250 recent sessions per source, with a one-year age limit.
+</div>
 
-Prompt-category breakdowns, tool-level context attribution, subagent relationships, provider quota data, and opt-in agent guardrails are not available for every provider in Orca. The Context panel marks this reduced coverage rather than presenting inferred categories or quota values as measured data. Orca agents without a listed local-log adapter still appear in the Activity panel, but do not yet have detailed context/cache telemetry.
+---
 
-Live quota requests are implemented for six of the ten selected sources: Antigravity, Claude Code, Codex, Gemini CLI, GitHub Copilot, and Kimi. Claude Code and GitHub Copilot use account-usage endpoints that may change independently of their CLIs. Qwen Code reports quota as unavailable through the supported worker interface. OpenCode, pi, and Hermes can use different model providers, so their account quota cannot be inferred from the agent name and is not requested.
+## Highlights
 
-## Local data and permissions
+- **Context & Hogs**: tokens split by tool and category, per-call turn history, and the biggest tool results, for Antigravity, Claude Code and Codex.
+- **Cache Forensics**: hit rate, learned TTL, a survival curve, and the cause of each miss.
+- **Compaction**: the Auto limit, learned or observed where the agent compacted, a compact alert, and turns left until full.
+- **Cost, Quota & Subagents**: session cost, cache savings, live account quota for six agents, and subagent rollups.
+- **Follows Orca**: the agent tab you focus, Orca's theme and font, and an Activity panel for every agent Orca runs (detailed telemetry for 20).
+- **On-device**: transcripts never leave your machine; only quota reads contact the provider.
 
-The trusted worker reads supported agent session logs directly on this computer so it can access provider token and cache fields that Orca's normalized history API omits. It also uses Orca's `history:read` and `workspace:read` APIs to identify the current session when possible. Because those APIs name the focused workspace but not the tab inside it, the worker also reads, read-only, which agent chat tab is focused from Orca's own saved state (`profiles/<profile>/profile-state.db` and `agent-session-domain.db` in Orca's data folder): only tab and session ids, never tab titles or chat content. If that state is missing or laid out differently, the meter falls back to the agent whose transcript changed last. Session transcripts and per-session usage are processed on-device and are not uploaded. Quota reads for the six listed sources may contact the provider to retrieve account limits, using locally saved agent or GitHub CLI credentials; no transcript or prompt is sent. Credentials are used only for the quota request and are not logged or persisted by the plugin. Trusted workers run with the user's account access; review the source and approve the plugin before enabling it.
+## Install
 
-## Development
-
-```sh
-orca plugin dev load .
-npm test
-npm run test:ui
-orca plugin validate .
+```bash
+orca plugin install souhhcong/orca-context-intelligence
 ```
 
-The Playwright UI suite runs in Chromium; install its browser once with `npx playwright install chromium`.
+Approve its access when Orca asks, then open **Context** or **Activity** from Orca's right sidebar.
 
-The marketplace images in `images/` are the real panels fed a made-up session; regenerate them with `node scripts/listing-images.mjs`. To release, bump `version` in `orca-plugin.json` and push a matching `vX.Y.Z` tag: the community catalog lists the newest tag.
+## Manual
 
-Provider adapters are vendored from Orca Turn Metrics under `vendor/orca-turn-metrics/`; its MIT license is included there. Third-party notices are in `THIRD_PARTY_NOTICES.md`.
+Reference in [`docs/MANUAL.md`](docs/MANUAL.md):
+
+- [Panels](docs/MANUAL.md#panels)
+- [Supported agents and coverage](docs/MANUAL.md#supported-agents-and-coverage)
+- [Account quota](docs/MANUAL.md#account-quota)
+- [Local data and permissions](docs/MANUAL.md#local-data-and-permissions)
+- [Development and releasing](docs/MANUAL.md#development-and-releasing)
 
 ## License
 
-MIT
+[MIT](LICENSE) © 2026 souhhcong
