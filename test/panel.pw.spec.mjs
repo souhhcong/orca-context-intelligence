@@ -80,6 +80,11 @@ async function openPanel(page, data, { theme = 'dark', pinUrl = true } = {}) {
               hasMore: false
             };
           }
+          if (name === 'context.updateStatus' && value.update) return value.update;
+          if (name === 'context.update' && value.update) {
+            (window.__orcaHost.updates ||= []).push(input);
+            return { ...value.update, ...value.updateResult };
+          }
           throw new Error(`Unexpected Orca plugin request: ${name}`);
         }
       }
@@ -240,3 +245,34 @@ test('follows a switch between two agent tabs of one workspace', async ({ page }
   await expect(page.locator('#session-label')).toHaveText('Codex tab');
 });
 
+
+const UPDATE_STATUS = {
+  current: '0.3.1', latest: '0.3.2', checkedAtMs: 1, error: null, updateAvailable: true,
+  pluginKey: 'souhhcong.context-intelligence', source: 'git', canUpdate: true, reason: null, updating: false, lastUpdate: null
+};
+
+test('Update runs orca plugin update for the offered release', async ({ page }) => {
+  await openPanel(page, { ...fixture(models[0]), update: UPDATE_STATUS, updateResult: { ok: true, current: '0.3.2' } });
+  const banner = page.locator('#update-banner');
+  await expect(banner).toBeVisible();
+  await expect(page.locator('#update-banner-text')).toContainText('0.3.2');
+  await expect(page.locator('#update-btn')).toHaveAttribute('title', /orca plugin update/);
+  await page.locator('#update-btn').click();
+  await expect(page.locator('#update-banner-text')).toContainText('Updated to v0.3.2');
+  expect(await page.evaluate(() => window.__orcaHost.updates)).toEqual([{ expected: '0.3.2' }]);
+});
+
+test('an update that needs approval shows the command instead of approving it', async ({ page }) => {
+  const command = 'orca plugin update souhhcong.context-intelligence --approve ap1-abc';
+  await openPanel(page, {
+    ...fixture(models[0]),
+    update: UPDATE_STATUS,
+    updateResult: { ok: false, approveCommand: command, error: `This update asks for more access, so Orca wants your approval. Review it, then run: ${command}` }
+  });
+  await page.locator('#update-btn').click();
+  await expect(page.locator('#update-banner-text')).toContainText(command);
+  await expect(page.locator('#update-btn')).toBeHidden();
+  await page.locator('#tabbtn-settings').click();
+  await expect(page.locator('#sec-updates')).toBeVisible();
+  await expect(page.locator('#update-check')).toBeChecked();
+});

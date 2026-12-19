@@ -29,7 +29,8 @@
 - **Compaction**: the Auto limit, learned or observed where the agent compacted, a compact alert, and turns left until full.
 - **Cost, Quota & Subagents**: session cost, cache savings, live account quota for six agents, and subagent rollups.
 - **Follows Orca**: the agent tab you focus, Orca's theme and font, and an Activity panel for every agent Orca runs (detailed telemetry for 20).
-- **On-device**: transcripts never leave your machine; only quota reads contact the provider.
+- **On-device**: transcripts never leave your machine; only quota reads contact the provider, and the update check asks GitHub for release tags.
+- **One-click update**: the panel offers new releases and updates itself with `orca plugin update`.
 
 ## Install
 

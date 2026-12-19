@@ -6,6 +6,14 @@ function pluginResponse(data) {
   };
 }
 
+async function workerResponse(request) {
+  try {
+    return pluginResponse(await request);
+  } catch (err) {
+    return { ok: false, status: 503, json: async () => ({ error: String(err?.message || err) }) };
+  }
+}
+
 async function pluginRequest(name, input, timeoutMs = 15_000) {
   return window.orca.plugin.request(name, input, { timeoutMs });
 }
@@ -38,6 +46,18 @@ window.sidecar = {
         input.pinned = body.pinned;
       }
       return pluginResponse(await pluginRequest('context.sessions', input, 60_000));
+    }
+    // A rejected update request means the worker is gone (Orca restarts it
+    // once an update lands): answer 503 so the panel waits for it.
+    if (url.pathname === '/api/update-status') {
+      return workerResponse(pluginRequest('context.updateStatus', {
+        force: url.searchParams.get('force') === '1',
+        local: url.searchParams.get('local') === '1'
+      }, 20_000));
+    }
+    if (url.pathname === '/api/update' && method === 'POST') {
+      const body = init.body ? JSON.parse(init.body) : {};
+      return workerResponse(pluginRequest('context.update', { expected: String(body.expected || '') }, 200_000));
     }
     return {
       ok: false,

@@ -37,7 +37,7 @@ test('registers activity and context panel requests', async () => {
   };
 
   activate(orca);
-  assert.deepEqual([...handlers.keys()], ['activity.snapshot', 'context.snapshot', 'context.sessions', 'context.focus']);
+  assert.deepEqual([...handlers.keys()], ['activity.snapshot', 'context.snapshot', 'context.sessions', 'context.focus', 'context.updateStatus', 'context.update']);
 
   const activity = await handlers.get('activity.snapshot')(undefined, {
     signal: abortController.signal

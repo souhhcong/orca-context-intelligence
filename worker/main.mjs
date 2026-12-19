@@ -1,6 +1,7 @@
 import { listTelemetrySessions, readTelemetrySnapshot, setHostSessionSummaries } from './telemetry.mjs';
 import { SESSION_LIMIT, summarizeSessions } from './summary.mjs';
 import { readOrcaFocus } from './orca-focus.mjs';
+import { checkForUpdate, runUpdate } from './self-update.mjs';
 import { getCachedAccountUsage } from '../shared/antigravity-context/parser.mjs';
 import { getCachedQuotaForSource, refreshQuotaForConversation } from './quota.mjs';
 
@@ -105,5 +106,16 @@ export default function activate(orca) {
     const workspaceId = await findFocusedWorkspaceId(orca, signal);
     const focus = readOrcaFocus({ workspaceId });
     return { workspaceId, tabId: focus?.tabId || '', sessionId: focus?.sessionId || '' };
+  });
+
+  orca.panels.handle('context.updateStatus', async (input = {}) => {
+    return checkForUpdate({ force: input.force === true, local: input.local === true });
+  });
+
+  orca.panels.handle('context.update', async (input = {}) => {
+    const requested = typeof input.expected === 'string' ? input.expected : undefined;
+    const result = await runUpdate({ requested });
+    if (!result.ok) orca.log(`Plugin update did not finish: ${result.error || 'unknown reason'}`);
+    return { ...(await checkForUpdate({ local: true })), ...result };
   });
 }
