@@ -72,6 +72,7 @@ async function openPanel(page, data, { theme = 'dark', pinUrl = true } = {}) {
             return window.__orcaHost.focus || { workspaceId: '', tabId: '', sessionId: '' };
           }
           if (name === 'context.sessions') {
+            if (value.sessionsDelayMs) await new Promise((resolve) => setTimeout(resolve, value.sessionsDelayMs));
             const query = String(input?.query || '').toLowerCase();
             return {
               sessions: value.sessions.filter((session) => session.title.toLowerCase().includes(query)),
@@ -275,4 +276,19 @@ test('an update that needs approval shows the command instead of approving it', 
   await page.locator('#tabbtn-settings').click();
   await expect(page.locator('#sec-updates')).toBeVisible();
   await expect(page.locator('#update-check')).toBeChecked();
+});
+
+test('a worker still reading logs shows waiting, not "no logs found"', async ({ page }) => {
+  await page.addInitScript(() => {
+    // What the empty state says while the session list is slow to answer.
+    window.__emptyTitles = [];
+    setInterval(() => {
+      const el = document.getElementById('empty-title');
+      if (el && !document.getElementById('empty-state').classList.contains('hidden')) window.__emptyTitles.push(el.textContent);
+    }, 20);
+  });
+  await openPanel(page, { ...fixture(models[0]), sessionsDelayMs: 1500 }, { pinUrl: false });
+  const seen = await page.evaluate(() => window.__emptyTitles);
+  expect(seen).toContain('Waiting for session data…');
+  expect(seen).not.toContain('No supported session logs found');
 });

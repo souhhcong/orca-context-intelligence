@@ -23,6 +23,11 @@ function render(rawSnap) {
       $('empty-title').textContent = 'Provider cache telemetry unavailable';
       $('empty-sub').textContent =
         `${hostSummary.agent} history reports ${fmtTok(hostSummary.totalTokens)} tokens across ${fmtTok(hostSummary.messageCount)} messages, but this log has no measured prompt/cache usage. Choose another session or continue a model turn.`;
+    } else if (!state.convId && !state.sessionsLoaded) {
+      // The session list hasn't answered yet (a worker that just started,
+      // say after an update, is still reading logs): nothing is missing yet.
+      $('empty-title').textContent = 'Waiting for session data…';
+      $('empty-sub').textContent = 'Reading agent session logs on this device.';
     } else {
       $('empty-title').textContent = state.convId ? 'No token telemetry for this session' : 'No supported session logs found';
       $('empty-sub').textContent = state.convId

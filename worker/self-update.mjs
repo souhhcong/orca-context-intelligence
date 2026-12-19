@@ -272,7 +272,9 @@ export async function checkForUpdate({ force = false, local = false, nowMs = Dat
     state.inFlight = (async () => {
       try {
         const res = await fetchImpl(TAGS_API, {
-          headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'orca-context-intelligence-update-check' },
+          // no-cache: a cached list from before a tag landed would otherwise
+          // hide that release for the whole CHECK_TTL_MS.
+          headers: { Accept: 'application/vnd.github+json', 'Cache-Control': 'no-cache', 'User-Agent': 'orca-context-intelligence-update-check' },
           signal: AbortSignal.timeout(10_000)
         });
         if (!res.ok) throw Object.assign(new Error(`GitHub returned ${res.status}`), { status: res.status });

@@ -131,6 +131,7 @@ test('a GitHub install asks for tags at most once per 6 hours', async (t) => {
   const first = await checkForUpdate({ ...where, nowMs: 1_000, fetchImpl });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, TAGS_API);
+  assert.equal(calls[0].init.headers['Cache-Control'], 'no-cache');
   assert.equal(first.latest, '0.10.0-beta.1');
   assert.equal(first.updateAvailable, true);
   await checkForUpdate({ ...where, nowMs: 1_000 + 3_600_000, fetchImpl });
