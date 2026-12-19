@@ -71,6 +71,24 @@ function parseGeminiFamilyFile(
   let startTime = 0
 
   if (filePath.endsWith('.jsonl')) {
+    // Gemini CLI's .jsonl is an update log, not one line per message: every
+    // change to a message (its tokens arriving, tool calls and results being
+    // attached) appends the whole message again under the same `id`, and
+    // `$set` / `$patch` / `$rewindTo` lines edit what came before. Keep one
+    // entry per id, in first-seen order, holding its latest version, so a
+    // response's tokens are counted once. Rewound or removed messages stay:
+    // their API calls were still made. Records without an `id` (Qwen Code's
+    // `uuid` records, metadata) are kept as they are.
+    const byId = new Map<string, Record<string, unknown>>()
+    const keep = (rec: Record<string, unknown>) => {
+      const id = typeof rec.id === 'string' && rec.id ? rec.id : ''
+      if (!id) {
+        messages.push(rec)
+        return
+      }
+      if (!byId.has(id)) messages.push(rec)
+      byId.set(id, rec)
+    }
     for (const line of rawText.split(/\r?\n/)) {
       const t = line.trim()
       if (!t) continue
@@ -80,11 +98,26 @@ function parseGeminiFamilyFile(
         const rec = parsed as Record<string, unknown>
         if (typeof rec.sessionId === 'string' && rec.sessionId.trim()) sessionId = rec.sessionId.trim()
         if (typeof rec.cwd === 'string' && rec.cwd.trim()) cwd = rec.cwd.trim()
-        messages.push(rec)
+        if ('$rewindTo' in rec || '$patch' in rec) continue
+        if ('$set' in rec) {
+          const set = rec.$set as Record<string, unknown> | null
+          if (set && typeof set === 'object' && Array.isArray(set.messages)) {
+            for (const m of set.messages) {
+              if (m && typeof m === 'object' && !Array.isArray(m)) keep(m as Record<string, unknown>)
+            }
+          }
+          continue
+        }
+        if (!startTime && typeof rec.id !== 'string' && rec.startTime !== undefined) {
+          startTime = parseIsoMs(rec.startTime)
+        }
+        keep(rec)
       } catch {
         continue
       }
     }
+    // Swap each kept message for its latest version, in place.
+    messages = messages.map((m) => (typeof m.id === 'string' && m.id ? byId.get(m.id) || m : m))
   } else {
     let doc: Record<string, unknown>
     try {
@@ -251,6 +284,9 @@ export function scanGeminiSessions(
   }
   const out: SessionMetrics[] = []
   for (const item of recent) {
+    // Resuming a legacy `session-*.json` makes Gemini CLI copy it into
+    // `session-*.jsonl` and carry on there; the old file is left behind.
+    if (item.file.endsWith('.json') && fs.existsSync(`${item.file}l`)) continue
     const s = parseGeminiFile(item.file, item.mtimeMs)
     if (s) out.push(s)
   }

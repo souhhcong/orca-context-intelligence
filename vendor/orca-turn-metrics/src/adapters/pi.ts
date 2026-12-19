@@ -610,6 +610,21 @@ export function scanPrimeAgentSessions(
   })
 }
 
+// OpenClaw keeps more than live transcripts in `sessions/`: compaction
+// snapshots (`<id>.checkpoint.<uuid>.jsonl`, a copy of the transcript before
+// compaction) and runtime trajectories (`*.trajectory.jsonl`). Reading those
+// as sessions lists the same conversation twice and counts its usage again.
+// Patterns mirror OpenClaw's src/config/sessions/transcript-file-names.ts.
+const OPENCLAW_CHECKPOINT_RE =
+  /\.checkpoint\.[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.jsonl$/i
+
+export function isOpenClawTranscriptFile(p: string): boolean {
+  const normalized = p.replace(/\\/g, '/')
+  if (!normalized.endsWith('.jsonl') || !normalized.includes('/sessions/')) return false
+  const name = normalized.slice(normalized.lastIndexOf('/') + 1)
+  return !OPENCLAW_CHECKPOINT_RE.test(name) && !name.endsWith('.trajectory.jsonl')
+}
+
 export function scanOpenClawSessions(
   homeDir = defaultHomeDir(),
   limit = 8,
@@ -619,7 +634,7 @@ export function scanOpenClawSessions(
   return scanPiFamilyRoots({
     prefix: 'openclaw',
     roots: defaultOpenClawSessionsRoots(homeDir),
-    pred: (p) => p.endsWith('.jsonl') && p.replace(/\\/g, '/').includes('/sessions/'),
+    pred: isOpenClawTranscriptFile,
     limit,
     maxAgeMs,
     priorityIds,
