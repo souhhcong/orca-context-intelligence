@@ -1894,6 +1894,12 @@ button.waste-row:focus-visible {
   padding: 4px 6px 2px 8px;
 }
 
+/* Notes under a settings heading line up with its title. */
+.settings-group > .sub-note {
+  margin: 2px 0 0;
+  padding: 0 6px 0 8px;
+}
+
 .settings-group + .settings-group {
   margin-top: 10px;
   padding-top: 6px;

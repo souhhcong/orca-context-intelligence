@@ -109,7 +109,8 @@ section { margin-top: 20px; }
 .session-main { min-width: 0; }
 .session-labels { justify-content: flex-start; }
 .session-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-time { white-space: nowrap; }
+.session-title { color: inherit; font-size: 12px; margin-top: 2px; }
+.session-time { align-self: start; white-space: nowrap; }
 .live { color: var(--orca-primary, #6ea8fe); font-size: 10px; }
 .notice { margin-top: 10px; color: color-mix(in srgb, currentColor 70%, transparent); font-size: 11px; }
 footer { margin-top: 16px; }
@@ -117,6 +118,5 @@ footer { margin-top: 16px; }
 @media (max-width: 440px) {
   main { padding: 14px; }
   .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .session-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .session-time { justify-self: end; }
+  .session-row { gap: 8px; }
 }

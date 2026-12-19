@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildProviderSnapshot, listTelemetrySessions } from '../worker/telemetry.mjs';
@@ -169,4 +169,80 @@ test('lists sessions from the requested local home without depending on the host
   assert.deepEqual(result.sessions, []);
   assert.equal(result.current, '');
   assert.equal(result.hasMore, false);
+});
+
+test('charts each provider turn by its first call, numbered by the provider turn', () => {
+  const start = 1_700_000_000_000;
+  // Ten tool-use calls per turn on a ~100K context: the turn sums read as ~1M.
+  const turns = [41, 42].map((turnIndex, i) => ({
+    turnIndex,
+    startedAt: start + i * 60_000,
+    endedAt: start + i * 60_000 + 30_000,
+    model: 'claude-sonnet-4-5',
+    input: 10 * 20,
+    cached: 10 * 100_000,
+    cacheWrite: 10 * 500,
+    output: 10 * 300,
+    reasoning: 0,
+    entryInput: 20,
+    entryCached: 100_000 + i * 2_000,
+    entryCacheWrite: 500,
+    endContextTokens: 104_000 + i * 2_000
+  }));
+  const snapshot = buildProviderSnapshot({
+    source: 'claude',
+    sessionId: 'agentic',
+    model: 'claude-sonnet-4-5',
+    updatedAt: start + 90_000,
+    turnCount: 42,
+    totals: { input: 400, cached: 2_000_000, cacheWrite: 10_000, output: 6_000 },
+    latestContext: { input: 20, cached: 105_000, cacheWrite: 400 },
+    latestTurn: turns[1],
+    turns: [...turns].reverse()
+  }, 'claude|agentic');
+
+  assert.deepEqual(snapshot.turns.map((turn) => turn.turn), [41, 42]);
+  assert.deepEqual(snapshot.turns.map((turn) => turn.contextTokens), [100_520, 102_520]);
+  assert.equal(snapshot.turns[0].deltaTokens, null, 'earlier turns were cut off');
+  assert.equal(snapshot.turns[1].deltaTokens, 2_000);
+  assert.equal(snapshot.cache.peakContext, 105_420);
+  assert.equal(snapshot.cache.cachedPrefix, 105_000);
+  assert.equal(snapshot.cache.newInput, 20);
+  assert.equal(snapshot.cache.cacheWrite, 400);
+  assert.equal(snapshot.cache.lastTurnMs, start + 90_000, 'cache clock runs from the last call');
+});
+
+test('keeps every listed Claude session parsed between scans', async (t) => {
+  const { collectAllSessions } = await import('../vendor/orca-turn-metrics/src/adapters/index.ts');
+  const { getClaudeCacheStats } = await import('../vendor/orca-turn-metrics/src/adapters/claude.ts');
+  const homeDir = mkdtempSync(join(tmpdir(), 'orca-claude-cache-'));
+  t.after(() => rmSync(homeDir, { recursive: true, force: true }));
+  const project = join(homeDir, '.claude', 'projects', 'p');
+  mkdirSync(project, { recursive: true });
+  const count = 250;
+  const now = Date.now();
+  const files = [];
+  for (let i = 0; i < count; i++) {
+    const file = join(project, `session-${i}.jsonl`);
+    const ts = new Date(now - (i + 1) * 60_000).toISOString();
+    writeFileSync(file, [
+      JSON.stringify({ type: 'user', timestamp: ts, message: { role: 'user', content: `prompt ${i}` } }),
+      JSON.stringify({
+        type: 'assistant',
+        timestamp: ts,
+        message: { id: `m${i}`, model: 'claude-sonnet-4-5', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 10, cache_read_input_tokens: 100, output_tokens: 5 } }
+      })
+    ].join('\n') + '\n');
+    const mtime = new Date(now - (i + 1) * 60_000);
+    utimesSync(file, mtime, mtime);
+    files.push(file);
+  }
+  const config = { enabledSources: { claude: true } };
+  for (const source of ['antigravity', 'codex', 'opencode', 'gemini', 'pi', 'hermes', 'dsh', 'zcode', 'copilot', 'omp', 'prime-agent', 'openclaw', 'qoder', 'kimi', 'muse', 'devin', 'jcode', 'droid', 'qwen-code']) {
+    config.enabledSources[source] = false;
+  }
+  assert.equal(collectAllSessions(config, homeDir, count, [], 86_400_000).length, count);
+  // An LRU smaller than the scan evicts every entry before it is read again.
+  assert.ok(getClaudeCacheStats(files[0]), 'newest session is still cached');
+  assert.ok(getClaudeCacheStats(files[count - 1]), 'oldest listed session is still cached');
 });

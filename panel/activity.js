@@ -16,6 +16,10 @@ function tokenLabel(value) {
   return number.format(tokens);
 }
 
+function plural(count, noun) {
+  return `${number.format(count)} ${noun}${count === 1 ? '' : 's'}`;
+}
+
 function relativeTime(timestamp) {
   if (!timestamp) return 'Time unavailable';
   const delta = Math.max(0, Date.now() - timestamp);
@@ -39,7 +43,7 @@ function renderAgents(agents) {
     const fill = element('span', 'bar-fill');
     fill.style.width = `${Math.max(0, Math.min(100, (agent.tokens / largest) * 100))}%`;
     track.append(fill);
-    row.append(details, element('span', 'agent-sessions', `${number.format(agent.sessions)} sessions`), track);
+    row.append(details, element('span', 'agent-sessions', plural(agent.sessions, 'session')), track);
     list.append(row);
   }
   if (!agents.length) list.append(element('p', 'empty', 'No agent usage recorded yet.'));
@@ -54,9 +58,13 @@ function renderSessions(sessions) {
     const labels = element('div', 'session-labels');
     labels.append(element('strong', '', session.agent));
     if (session.running) labels.append(element('span', 'live', 'Running'));
+    // The title truncates on its own line so a long one never hides the counts.
+    const title = element('span', 'session-meta session-title', session.title);
+    title.title = session.title;
     main.append(
       labels,
-      element('span', 'session-meta', `${session.title} · ${number.format(session.messageCount)} messages · ${tokenLabel(session.totalTokens)} tokens`)
+      title,
+      element('span', 'session-meta', `${plural(session.messageCount, 'message')} · ${tokenLabel(session.totalTokens)} tokens`)
     );
     row.append(main, element('span', 'session-time', relativeTime(session.updatedAt)));
     list.append(row);

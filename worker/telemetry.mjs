@@ -157,22 +157,40 @@ export function listTelemetrySessions({
   };
 }
 
+function tokens(value) {
+  return Math.max(0, Number(value) || 0);
+}
+
+/**
+ * One analyzer step per provider turn. A turn's input/cached/cacheWrite are
+ * summed over every model call in it, so they are not a prompt size: a turn
+ * with 20 tool-use calls on a 200K context would read as 4M. The analyzer
+ * treats each step as a single call, so use the turn's first call (the one
+ * sent after the idle gap, which is also what cache survival is about) and
+ * fall back to the sums only when the adapter did not report it.
+ */
 function providerSteps(session) {
   return (session.turns || [])
     .filter((turn) => turn && turn.endContextMeasured !== false)
     .slice()
     .sort((a, b) => a.startedAt - b.startedAt || a.turnIndex - b.turnIndex)
-    .map((turn, index) => ({
-      type: 'PLANNER_RESPONSE',
-      status: 'DONE',
-      step_index: turn.turnIndex,
-      created_at: Number.isFinite(turn.startedAt) ? new Date(turn.startedAt).toISOString() : undefined,
-      model: turn.endModel || turn.model || session.model,
-      input_tokens: Math.max(0, turn.input || 0) + Math.max(0, turn.cacheWrite || 0),
-      cache_read_tokens: Math.max(0, turn.cached || 0),
-      output_tokens: Math.max(0, turn.output || 0),
-      provider_turn_index: index
-    }));
+    .map((turn, index) => {
+      const hasEntry = [turn.entryInput, turn.entryCached, turn.entryCacheWrite].some(Number.isFinite);
+      const input = hasEntry ? turn.entryInput : turn.input;
+      const cached = hasEntry ? turn.entryCached : turn.cached;
+      const cacheWrite = hasEntry ? turn.entryCacheWrite : turn.cacheWrite;
+      return {
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        step_index: turn.turnIndex,
+        created_at: Number.isFinite(turn.startedAt) ? new Date(turn.startedAt).toISOString() : undefined,
+        model: (hasEntry && turn.entryModel) || turn.endModel || turn.model || session.model,
+        input_tokens: tokens(input) + tokens(cacheWrite),
+        cache_read_tokens: tokens(cached),
+        output_tokens: tokens(turn.output),
+        provider_turn_index: index
+      };
+    });
 }
 
 function costTurns(session) {
@@ -220,16 +238,47 @@ export function buildProviderSnapshot(session, conversationId, etag = '', { acco
   snapshot.rawModel = session.model || snapshot.rawModel;
   snapshot.modelName = session.model || snapshot.modelName;
   snapshot.modelContextLimit = session.contextWindowTokens || snapshot.modelContextLimit;
-  snapshot.currentContext = session.latestContext
-    ? session.latestContext.input + session.latestContext.cached + session.latestContext.cacheWrite
+  // The latest call's prompt, not the latest turn's: a turn's fields are
+  // summed over all of its calls.
+  const latestCall = session.latestContext;
+  snapshot.currentContext = latestCall
+    ? tokens(latestCall.input) + tokens(latestCall.cached) + tokens(latestCall.cacheWrite)
     : snapshot.currentContext;
   snapshot.turnCount = session.turnCount || snapshot.turnCount;
+  // Adapters keep only the newest turns (30), so the analyzer's 1-based
+  // numbering would call turn 102 "T1". Label turns by the provider's index,
+  // and drop the first kept turn's growth when earlier turns were cut off:
+  // without its predecessor the whole context would read as growth.
+  const truncatedHistory = steps.length > 0 && steps[0].step_index > 1;
+  let firstMeasured = true;
+  for (const turn of snapshot.turns || []) {
+    if (turn.isCheckpoint) continue;
+    if (Number.isFinite(turn.stepIndex) && turn.stepIndex > 0) turn.turn = turn.stepIndex;
+    if (firstMeasured && truncatedHistory) turn.deltaTokens = null;
+    firstMeasured = false;
+  }
+  // A step is dated at its turn's start, but the cache was last refreshed by
+  // the turn's final call: a long agentic turn would otherwise read as cold
+  // while it is still making calls.
+  const lastCallMs = Math.max(tokens(session.latestTurn?.endedAt), tokens(session.latestTurn?.startedAt));
+  const stepLastMs = tokens(snapshot.cache.lastTurnMs);
+  if (lastCallMs > stepLastMs) {
+    for (const entry of snapshot.cache.models || []) {
+      if (tokens(entry.lastTurnMs) === stepLastMs) entry.lastTurnMs = lastCallMs;
+    }
+    snapshot.cache.lastTurnMs = lastCallMs;
+  }
+  snapshot.cache.peakContext = Math.max(tokens(snapshot.cache.peakContext), tokens(snapshot.currentContext));
   snapshot.cache.totalCacheRead = session.totals?.cached ?? snapshot.cache.totalCacheRead;
   snapshot.cache.totalOutput = session.totals?.output ?? snapshot.cache.totalOutput;
   snapshot.cache.lastOutput = session.latestTurn?.output ?? snapshot.cache.lastOutput;
-  snapshot.cache.cachedPrefix = session.latestTurn?.cached ?? snapshot.cache.cachedPrefix;
-  snapshot.cache.newInput = session.latestTurn?.input ?? snapshot.cache.newInput;
-  snapshot.cache.cacheWrite = session.latestTurn?.cacheWrite ?? 0;
+  if (latestCall) {
+    snapshot.cache.cachedPrefix = tokens(latestCall.cached);
+    snapshot.cache.newInput = tokens(latestCall.input);
+    snapshot.cache.cacheWrite = tokens(latestCall.cacheWrite);
+  } else {
+    snapshot.cache.cacheWrite = tokens(snapshot.cache.cacheWrite);
+  }
   const latestContextTokens = snapshot.cache.cachedPrefix + snapshot.cache.newInput + snapshot.cache.cacheWrite;
   snapshot.cache.cacheRate = latestContextTokens > 0
     ? snapshot.cache.cachedPrefix / latestContextTokens

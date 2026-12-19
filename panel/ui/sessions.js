@@ -125,7 +125,20 @@ function followedConv() {
 /** A session's title: from the list, else as last seen (it may be off the current page), else its id prefix. */
 function sessionTitle(id) {
   if (!id) return '';
-  return state.sessions.find((s) => s.id === id)?.title || state.sessionTitles.get(id) || id.slice(0, 8);
+  return state.sessions.find((s) => s.id === id)?.title || state.sessionTitles.get(id) || shortSessionId(id);
+}
+
+/** Orca ids are `source|sessionId`: keep the source and shorten only the id. */
+function shortSessionId(id) {
+  const bar = id.indexOf('|');
+  if (bar <= 0) return id.slice(0, 8);
+  let raw = id.slice(bar + 1);
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // Keep the encoded form.
+  }
+  return `${id.slice(0, bar)} · ${raw.slice(0, 8)}`;
 }
 
 function renderSessionPicker() {
@@ -177,7 +190,7 @@ function renderSessionMenu() {
   sessionList.append(sep);
   for (const s of state.sessions) {
     const meta = [fmtAgo(s.mtimeMs), s.isSubagent ? 'subagent' : '', s.id === current ? 'current' : ''].filter(Boolean).join(' · ');
-    sessionList.append(sessionOption(s.id, s.title || s.id.slice(0, 8), meta, s.id === state.pickedConv));
+    sessionList.append(sessionOption(s.id, s.title || shortSessionId(s.id), meta, s.id === state.pickedConv));
   }
   // While a new search's first page loads, the rows are still the last
   // search's: say so, and offer no paging for them.

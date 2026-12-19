@@ -532,7 +532,9 @@ function renderTurnDetailBox(snap) {
     dotEl.classList.add('hidden');
   }
 
-  let deltaPart = fmtSignedTok(t.deltaTokens);
+  // Null when the turn before it is not in the history (provider logs keep
+  // only the newest turns).
+  let deltaPart = t.deltaTokens == null ? '' : fmtSignedTok(t.deltaTokens);
   // Growth this model's own context saw (null when it has no earlier turn).
   let ownDelta = t.deltaTokens;
   if (colorMap.size > 1 && t.modelName) {
