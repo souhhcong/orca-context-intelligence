@@ -13,6 +13,10 @@
 // only what was appended since the last one.
 
 import { IncrementalJsonlCache } from '../vendor/orca-turn-metrics/src/adapters/common.ts';
+import { extractModelEffort } from '../shared/antigravity-context/parser/models.mjs';
+
+/** Codex reasoning efforts the analyzer can read off a model name. */
+const CODEX_EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh']);
 
 // Prompt characters an attached image stands for (~1.5K tokens at the
 // analyzer's 3.2 characters per token).
@@ -480,7 +484,11 @@ function feedCodexLine(state, line) {
   const ts = iso(row?.timestamp);
 
   if (row?.type === 'turn_context' && typeof payload.model === 'string') {
-    state.model = payload.model;
+    // The analyzer reads reasoning effort from a model-name suffix
+    // (gpt-x-high): a change of effort rewrites the prompt prefix, so the
+    // cache miss after it is an effort switch, not an expiry.
+    const effort = String(payload.effort || payload.collaboration_mode?.settings?.reasoning_effort || '').toLowerCase();
+    state.model = CODEX_EFFORTS.has(effort) && !extractModelEffort(payload.model) ? `${payload.model}-${effort}` : payload.model;
     return;
   }
   if (row?.type === 'compacted') {

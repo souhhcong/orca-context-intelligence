@@ -254,3 +254,41 @@ test('the Codex adapter counts each call once when the two running totals part',
   assert.equal(snapshot.coverage.subagents, false);
   assert.equal(snapshot.currentContext, 4_500);
 });
+
+test('a Codex miss after a reasoning effort change is not an expiry, and hours-long cache hits count', (t) => {
+  const dir = tempDir(t, 'codex-effort');
+  const file = join(dir, `rollout-2026-12-19T10-00-00-${CODEX_ID}.jsonl`);
+  const hour = 3_600_000;
+  const start = Date.UTC(2026, 11, 19, 8, 0, 0);
+  const iso = (ms) => new Date(ms).toISOString();
+  const u = (input, cached) => ({ input_tokens: input, cached_input_tokens: cached, output_tokens: 200, reasoning_output_tokens: 0, cache_write_input_tokens: 0 });
+  const turn = (ms, effort) => ({ type: 'turn_context', timestamp: iso(ms), payload: { model: 'gpt-5.5-codex', effort, collaboration_mode: { mode: 'default', settings: { reasoning_effort: effort } } } });
+  const ask = (ms, text) => ({ type: 'response_item', timestamp: iso(ms), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+  const call = (ms, input, cached) => ({ type: 'token_usage_record', timestamp: iso(ms), payload: { response_id: `resp_${ms}`, usage: u(input, cached) } });
+  writeFileSync(file, jsonl([
+    { type: 'session_meta', timestamp: iso(start), payload: { id: CODEX_ID, cwd: '/p' } },
+    turn(start, 'medium'),
+    ask(start, 'start'),
+    call(start + 60_000, 30_000, 0),
+    call(start + 120_000, 31_000, 30_000),
+    // Four hours later, same settings: still cached.
+    turn(start + 4 * hour, 'medium'),
+    ask(start + 4 * hour, 'continue'),
+    call(start + 4 * hour + 60_000, 32_000, 31_000),
+    // Three hours later at a new effort: the prefix changed, so it misses.
+    turn(start + 7 * hour, 'high'),
+    ask(start + 7 * hour, 'go on'),
+    call(start + 7 * hour + 60_000, 33_000, 4_000)
+  ]));
+  const { steps } = readTranscriptSteps('codex', file);
+  assert.deepEqual(steps.filter((s) => s.type === 'PLANNER_RESPONSE').map((s) => s.model), ['gpt-5.5-codex-medium', 'gpt-5.5-codex-medium', 'gpt-5.5-codex-medium', 'gpt-5.5-codex-high']);
+
+  const snapshot = buildProviderSnapshot(parseCodexFile(file, Date.now()), `codex|${CODEX_ID}`);
+  assert.equal(snapshot.modelName, 'gpt-5.5-codex', 'the effort suffix stays internal');
+  assert.equal(snapshot.cache.busts.ttlExpired + snapshot.cache.busts.likelyTtlExpired + snapshot.cache.busts.unknown, 0);
+  assert.equal(snapshot.cache.busts.wastedTokens, 0);
+  assert.ok(snapshot.turns.some((turn) => turn.cacheEvent === 'effort_switch'));
+  assert.equal(snapshot.cache.ttl.coldCount, 0);
+  assert.ok(snapshot.cache.ttl.longestWarmMs > 3.9 * hour);
+  assert.ok(snapshot.cache.ttl.ttlMs >= snapshot.cache.ttl.longestWarmMs, 'the estimate is at least the pause that stayed cached');
+});

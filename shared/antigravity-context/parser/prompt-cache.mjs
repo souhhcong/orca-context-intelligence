@@ -447,7 +447,10 @@ export function estimateTtlProfile(observations = [], { nowMs = Date.now(), prio
   if (coldCount === 0) {
     if (longestWarmMs > priorMs * 0.85) {
       return {
-        ttlMs: Math.min(3_600_000, Math.round(Math.max(priorMs, longestWarmMs * 1.15))),
+        // Extrapolate a little past the longest cached pause, up to an hour
+        // (Anthropic's longest TTL), but never below a pause that stayed
+        // cached: OpenAI can keep a prefix for hours.
+        ttlMs: Math.max(longestWarmMs, Math.min(3_600_000, Math.round(Math.max(priorMs, longestWarmMs * 1.15)))),
         source: 'lower-bound',
         regime: 'fixed',
         sharpness: 8,

@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "context-intelligence",
   "name": "Context Intelligence",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "On-device context/cache analytics; quota-only requests for six agents, no transcripts.",
   "license": "MIT",
   "icon": "images/icon.png",
