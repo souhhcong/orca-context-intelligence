@@ -142,6 +142,14 @@ if (hostPushes) {
   });
 }
 
+// Orca reports when its focused workspace changes, which moves the
+// session "Current" follows. The timer catches what no event reports, such
+// as a new session started in the same tab.
+window.orca?.on?.('workspace.changed', () => requestSessions());
+setInterval(() => {
+  if (!document.hidden && !state.pickedConv) requestSessions();
+}, HOST_SESSION_CHECK_MS);
+
 poll().then(schedulePoll);
 requestSessions();
 if (typeof loadBeta === 'function') loadBeta();

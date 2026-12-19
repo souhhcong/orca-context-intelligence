@@ -1,13 +1,20 @@
 :root {
   color-scheme: light;
+  /* Orca hands a panel its own design tokens (--orca-*: the colors of the
+     theme the person picked, and the app font they set) on a <style
+     id="orca-design-tokens">, and "light" or "dark" as the class of <html>.
+     Other hosts set the unprefixed names or nothing, and get the defaults. */
   --background: var(--orca-background, #f7f7f8);
-  --card: var(--orca-surface, #ffffff);
+  --card: var(--orca-card, #ffffff);
   --foreground: var(--orca-foreground, #1d1f21);
-  --secondary-foreground: var(--orca-foreground, #3d4348);
-  --muted-foreground: color-mix(in srgb, var(--orca-foreground, #5d676f) 62%, transparent);
-  --border: color-mix(in srgb, var(--orca-foreground, #1d1f21) 14%, transparent);
+  --secondary: var(--orca-secondary, #e6e7e9);
+  --secondary-foreground: var(--orca-secondary-foreground, #3d4348);
+  --muted-foreground: var(--orca-muted-foreground, #5d676f);
+  --border: var(--orca-border, rgba(0, 0, 0, 0.08));
   --primary: var(--orca-primary, #007acc);
-  --font-family: var(--orca-font-family, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  --primary-foreground: var(--orca-primary-foreground, #ffffff);
+  --ring: var(--orca-ring, color-mix(in srgb, var(--primary) 70%, transparent));
+  --font-family: var(--orca-font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   --cm-bg: var(--background, #f7f7f8);
   --cm-card: var(--card, #ffffff);
   --cm-fg: var(--foreground, #1d1f21);
@@ -17,7 +24,7 @@
   --cm-card-border: var(--card-border, var(--cm-border));
   --cm-track: color-mix(in srgb, var(--cm-fg) 10%, transparent);
   --cm-hover: color-mix(in srgb, var(--cm-fg) 5%, transparent);
-  --cm-ring: color-mix(in srgb, var(--primary, #007acc) 70%, transparent);
+  --cm-ring: var(--ring, color-mix(in srgb, var(--primary, #007acc) 70%, transparent));
   --cm-font: var(--font-family, "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
 
   --c-files: #3b82f6;
@@ -46,14 +53,14 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --cm-bg: var(--orca-background, #0e0e10);
-  --cm-card: var(--orca-surface, #18181b);
+  --cm-card: var(--orca-card, #18181b);
   --cm-fg: var(--orca-foreground, #f4f4f5);
-  --cm-fg-2: color-mix(in srgb, var(--orca-foreground, #f4f4f5) 88%, transparent);
-  --cm-fg-muted: color-mix(in srgb, var(--orca-foreground, #f4f4f5) 58%, transparent);
-  --cm-border: color-mix(in srgb, var(--orca-foreground, #f4f4f5) 14%, transparent);
-  --cm-card-border: color-mix(in srgb, var(--orca-foreground, #f4f4f5) 16%, transparent);
+  --cm-fg-2: var(--orca-secondary-foreground, color-mix(in srgb, var(--cm-fg) 88%, transparent));
+  --cm-fg-muted: var(--orca-muted-foreground, color-mix(in srgb, var(--cm-fg) 58%, transparent));
+  --cm-border: var(--orca-border, color-mix(in srgb, var(--cm-fg) 14%, transparent));
+  --cm-card-border: var(--orca-border, color-mix(in srgb, var(--cm-fg) 16%, transparent));
   --cm-hover: color-mix(in srgb, var(--cm-fg) 6%, transparent);
-  --cm-ring: color-mix(in srgb, var(--orca-primary, #60a5fa) 78%, transparent);
+  --cm-ring: var(--orca-ring, color-mix(in srgb, var(--orca-primary, #60a5fa) 78%, transparent));
 
   --c-files: #4c8bf5;
   --c-skills: #8b5cf6;
@@ -200,7 +207,7 @@ html, body {
 
 .session-kind.pinned {
   color: var(--cm-fg);
-  background: color-mix(in srgb, var(--c-files) 22%, transparent);
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
 }
 
 .session-label {
@@ -320,7 +327,7 @@ html, body {
 }
 
 .session-opt.active {
-  background: color-mix(in srgb, var(--c-files) 18%, transparent);
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
   color: var(--cm-fg);
 }
 
@@ -400,7 +407,7 @@ html, body {
 
 .tab.active {
   color: var(--cm-fg);
-  border-bottom-color: var(--c-files);
+  border-bottom-color: var(--primary);
 }
 
 .tab-badge {
@@ -687,7 +694,7 @@ button.waste-row:focus-visible {
 }
 
 .limit-opt.active {
-  background: color-mix(in srgb, var(--c-files) 18%, transparent);
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
   color: var(--cm-fg);
   font-weight: 500;
 }

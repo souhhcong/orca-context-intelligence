@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { buildProviderSnapshot } from '../worker/telemetry.mjs';
+import { ORCA_TOKENS, orcaTokenCss } from './panel-server.mjs';
 
 const models = [
   { source: 'claude', model: 'claude-sonnet-4-5', expected: 'Auto (200K)' },
@@ -44,17 +45,33 @@ function fixture({ source, model }) {
   };
 }
 
-async function openPanel(page, data) {
+/**
+ * Open the Context panel as Orca serves it: its theme tokens on the page
+ * (see panel-server.mjs) and a window.orca whose `on` keeps the handlers, so
+ * a test can fire host events with `window.__orcaEmit(name, payload)`.
+ * `data.sessions`/`data.snapshots` stand in for the worker; a test can move
+ * the host's current session with `window.__orcaHost.current = id`.
+ */
+async function openPanel(page, data, { theme = 'dark', pinUrl = true } = {}) {
   await page.addInitScript((value) => {
+    const listeners = new Map();
+    window.__orcaHost = { current: value.conversationId };
+    window.__orcaEmit = (name, payload) => (listeners.get(name) || []).forEach((fn) => fn(payload));
     window.orca = {
+      on(name, fn) {
+        listeners.set(name, [...(listeners.get(name) || []), fn]);
+        return { dispose() {} };
+      },
       plugin: {
         async request(name, input) {
-          if (name === 'context.snapshot') return value.snapshot;
+          if (name === 'context.snapshot') {
+            return (value.snapshots || {})[input?.conversationId] || value.snapshot;
+          }
           if (name === 'context.sessions') {
             const query = String(input?.query || '').toLowerCase();
             return {
               sessions: value.sessions.filter((session) => session.title.toLowerCase().includes(query)),
-              current: value.conversationId,
+              current: window.__orcaHost.current,
               asOf: Date.now(),
               hasMore: false
             };
@@ -63,22 +80,16 @@ async function openPanel(page, data) {
         }
       }
     };
-
-    const applyDarkTheme = () => {
-      const root = document.documentElement;
-      if (!root) return;
-      root.setAttribute('data-theme', 'dark');
-      root.style.setProperty('--orca-background', '#0e0e10');
-      root.style.setProperty('--orca-surface', '#25252b');
-      root.style.setProperty('--orca-foreground', '#e6e6ea');
-    };
-    if (document.documentElement) applyDarkTheme();
-    else document.addEventListener('DOMContentLoaded', applyDarkTheme, { once: true });
   }, data);
 
-  await page.goto(`/panel/index.html?conversationId=${encodeURIComponent(data.conversationId)}`);
+  const query = new URLSearchParams({ 'orca-theme': theme });
+  if (pinUrl) query.set('conversationId', data.conversationId);
+  await page.goto(`/panel/index.html?${query}`);
   await expect(page.locator('#model-name')).toHaveText(data.snapshot.modelName);
 }
+
+const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+const bodyStyle = (page, prop) => page.evaluate((p) => getComputedStyle(document.body)[p], prop);
 
 for (const model of models) {
   test(`shows the model-specific Auto limit for ${model.model}`, async ({ page }) => {
@@ -117,4 +128,72 @@ test('dark dropdowns render with dark colors and remain usable at mobile width',
   await page.getByRole('searchbox', { name: 'Search sessions by title or id' }).fill('playwright');
   await expect(page.locator('#session-list .session-opt[data-session^="claude|"]')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('uses the app font and theme colors Orca hands the panel', async ({ page }) => {
+  await openPanel(page, fixture(models[0]), { theme: 'light' });
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('light');
+  await expect.poll(() => bodyStyle(page, 'fontFamily')).toContain('Orca Test Sans');
+  await expect.poll(() => bodyStyle(page, 'backgroundColor')).toBe(rgb(ORCA_TOKENS.light.background));
+  await expect.poll(() => bodyStyle(page, 'color')).toBe(rgb(ORCA_TOKENS.light.foreground));
+});
+
+test('follows a theme switch in Orca without reloading', async ({ page }) => {
+  await openPanel(page, fixture(models[0]), { theme: 'dark' });
+  await expect.poll(() => bodyStyle(page, 'backgroundColor')).toBe(rgb(ORCA_TOKENS.dark.background));
+
+  // What Orca's frame script does on a theme change.
+  await page.evaluate((tokens) => {
+    document.documentElement.classList.remove('dark');
+    document.documentElement.classList.add('light');
+    document.getElementById('orca-design-tokens').textContent = `:root{${tokens}}`;
+  }, orcaTokenCss('light'));
+
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('light');
+  await expect.poll(() => bodyStyle(page, 'backgroundColor')).toBe(rgb(ORCA_TOKENS.light.background));
+});
+
+test('switching panel tabs keeps the tracked session', async ({ page }) => {
+  const data = fixture(models[0]);
+  await openPanel(page, data, { pinUrl: false });
+  await expect(page.locator('#session-kind')).toHaveText('Current');
+  for (const tab of ['history', 'cache', 'settings', 'overview']) {
+    await page.locator(`#tabbtn-${tab}`).click();
+    await expect.poll(() => page.evaluate(() => state.resolvedConvId)).toBe(data.conversationId);
+  }
+  await expect(page.locator('#session-label')).toHaveText('Playwright session');
+});
+
+test('follows the session of the workspace focused in Orca', async ({ page }) => {
+  const first = fixture(models[0]);
+  const second = fixture(models[2]);
+  second.sessions[0].title = 'Other workspace session';
+  const data = {
+    ...first,
+    sessions: [...first.sessions, ...second.sessions],
+    snapshots: { [first.conversationId]: first.snapshot, [second.conversationId]: second.snapshot }
+  };
+  await openPanel(page, data, { pinUrl: false });
+  await expect(page.locator('#session-label')).toHaveText('Playwright session');
+
+  // Another tab is focused: Orca reports it and the worker names its session.
+  await page.evaluate((id) => {
+    window.__orcaHost.current = id;
+    window.__orcaEmit('workspace.changed', { context: null });
+  }, second.conversationId);
+
+  await expect(page.locator('#model-name')).toHaveText(second.snapshot.modelName);
+  await expect(page.locator('#session-label')).toHaveText('Other workspace session');
+  await expect(page.locator('#session-kind')).toHaveText('Current');
+
+  // A session picked in the menu stays put when the focus moves again.
+  await page.locator('#session-btn').click();
+  await page.locator(`#session-list .session-opt[data-session="${first.conversationId}"]`).click();
+  await expect(page.locator('#session-kind')).toHaveText('Pinned');
+  await page.evaluate((id) => {
+    window.__orcaHost.current = id;
+    window.__orcaEmit('workspace.changed', { context: null });
+  }, second.conversationId);
+  await page.waitForTimeout(300);
+  await expect(page.locator('#model-name')).toHaveText(first.snapshot.modelName);
 });

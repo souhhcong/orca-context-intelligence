@@ -1,9 +1,15 @@
 :root {
+  /* Orca's design tokens (see styles.css): the person's theme colors and app font. */
   color-scheme: light dark;
-  font: 13px/1.45 var(--orca-font-family, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  --muted: var(--orca-muted-foreground, color-mix(in srgb, currentColor 62%, transparent));
+  --line: var(--orca-border, color-mix(in srgb, currentColor 12%, transparent));
+  font: 13px/1.45 var(--orca-font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   color: var(--orca-foreground, #e8e8e8);
   background: var(--orca-background, #171717);
 }
+
+:root.light { color-scheme: light; }
+:root.dark { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 
@@ -28,8 +34,9 @@ h1 { font-size: 18px; font-weight: 650; }
 h2 { margin-bottom: 10px; font-size: 14px; }
 
 button {
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border: 1px solid var(--orca-input, color-mix(in srgb, currentColor 18%, transparent));
   border-radius: 6px;
+  font: inherit;
   padding: 6px 10px;
   color: inherit;
   background: transparent;
@@ -38,7 +45,7 @@ button {
 
 button:disabled { opacity: .55; cursor: default; }
 
-#status { color: color-mix(in srgb, currentColor 65%, transparent); }
+#status { color: var(--muted); }
 
 .totals {
   display: grid;
@@ -48,9 +55,10 @@ button:disabled { opacity: .55; cursor: default; }
 }
 
 .totals article, .agent-row, .session-row {
-  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: color-mix(in srgb, currentColor 4%, transparent);
+  background: var(--orca-card, color-mix(in srgb, currentColor 4%, transparent));
+  color: var(--orca-card-foreground, inherit);
 }
 
 .totals article {
@@ -60,7 +68,7 @@ button:disabled { opacity: .55; cursor: default; }
 }
 
 .totals span, footer, .session-meta, .session-time, .agent-sessions {
-  color: color-mix(in srgb, currentColor 62%, transparent);
+  color: var(--muted);
   font-size: 11px;
 }
 
@@ -112,7 +120,7 @@ section { margin-top: 20px; }
 .session-title { color: inherit; font-size: 12px; margin-top: 2px; }
 .session-time { align-self: start; white-space: nowrap; }
 .live { color: var(--orca-primary, #6ea8fe); font-size: 10px; }
-.notice { margin-top: 10px; color: color-mix(in srgb, currentColor 70%, transparent); font-size: 11px; }
+.notice { margin-top: 10px; color: var(--muted); font-size: 11px; }
 footer { margin-top: 16px; }
 
 @media (max-width: 440px) {

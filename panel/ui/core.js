@@ -2,6 +2,7 @@
 
 const POLL_VISIBLE_MS = 1500;
 const POLL_HIDDEN_MS = 5000;
+const HOST_SESSION_CHECK_MS = 5000;
 // Sessions per page in the session picker (the hosts list the same number by
 // default).
 const SESSION_PAGE = 20;
@@ -196,8 +197,12 @@ function saveTtlSetting(val) {
 
 function syncScheme() {
   let theme = '';
+  const root = document.documentElement.classList;
   const cls = document.body?.classList;
-  if (cls?.contains('vscode-light') || cls?.contains('vscode-high-contrast-light')) {
+  if (root.contains('dark') || root.contains('light')) {
+    // Orca names the scheme on <html>.
+    theme = root.contains('dark') ? 'dark' : 'light';
+  } else if (cls?.contains('vscode-light') || cls?.contains('vscode-high-contrast-light')) {
     theme = 'light';
   } else if (cls?.contains('vscode-dark') || cls?.contains('vscode-high-contrast')) {
     theme = 'dark';
@@ -219,17 +224,20 @@ function syncScheme() {
   }
 }
 syncScheme();
-const themeObserver = new MutationObserver(() => {
+function onThemeChange() {
   syncScheme();
   if (state.snapshot?.hasData) {
     renderCacheSection(state.snapshot);
     renderChart(state.snapshot);
     if (state.tab === 'cache') renderCacheTab(state.snapshot);
   }
-});
+}
+const themeObserver = new MutationObserver(onThemeChange);
+// Orca switches the class of <html> and rewrites its token style; other
+// hosts change the <html> style or the <body> class.
 themeObserver.observe(document.documentElement, {
   attributes: true,
-  attributeFilter: ['style'],
+  attributeFilter: ['style', 'class'],
 });
 if (document.body) {
   themeObserver.observe(document.body, {
@@ -237,6 +245,8 @@ if (document.body) {
     attributeFilter: ['class'],
   });
 }
+const orcaTokens = document.getElementById('orca-design-tokens');
+if (orcaTokens) themeObserver.observe(orcaTokens, { childList: true, characterData: true, subtree: true });
 
 function fmtTok(n) {
   const v = Math.max(0, Math.round(Number(n) || 0));

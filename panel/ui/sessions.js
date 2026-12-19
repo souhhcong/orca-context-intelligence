@@ -297,13 +297,19 @@ function applySessions(data, { mode = 'replace', query = state.sessionsQuery } =
   }
   state.sessionsHasMore = data.hasMore === true;
   renderSessionPicker();
-  // A sidecar that knows the current session only from its own config
-  // reports it here: load it now rather than wait for the next poll.
-  if (!state.hostPinsSession && currentConv() !== state.convId) {
-    state.etag = '';
-    poll();
-  }
+  followHostSession();
   return added;
+}
+
+/**
+ * The host's current session moved (Orca: another workspace's tab was
+ * focused; a sidecar: it only reports it here): load it now rather than
+ * wait for the next poll.
+ */
+function followHostSession() {
+  if (state.hostPinsSession || currentConv() === state.convId) return;
+  state.etag = '';
+  poll();
 }
 
 /** One request's URL (see pageSessionChoices for the parameters). */
@@ -374,6 +380,7 @@ async function refreshSessions(pinned) {
   else if (data && typeof data === 'object') {
     applySessionHost(data);
     renderSessionPicker();
+    followHostSession();
   }
 }
 

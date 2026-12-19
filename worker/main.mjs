@@ -24,6 +24,28 @@ async function findHostSessions(orca, signal) {
   }
 }
 
+async function findFocusedWorkspaceId(orca, signal) {
+  if (!orca.host.has('workspace.readContext')) return '';
+  try {
+    const context = await orca.host.call('workspace.readContext', {}, { signal });
+    return typeof context?.workspaceId === 'string' ? context.workspaceId : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The session the meter follows: the newest one running in the workspace
+ * Orca has focused (its tab), else the newest running anywhere. Orca names
+ * no focused pane, so of two agents running in one workspace the one that
+ * wrote last wins.
+ */
+export function pickHostSessionId(hostSessions, focusedWorkspaceId = '') {
+  const running = hostSessions.filter((session) => session.running);
+  const focused = focusedWorkspaceId && running.find((session) => session.workspaceId === focusedWorkspaceId);
+  return (focused || running[0])?.sessionId || '';
+}
+
 export default function activate(orca) {
   orca.panels.handle('activity.snapshot', async (_input, { signal }) => {
     return summarizeSessions(await readHostSessions(orca, signal));
@@ -55,9 +77,12 @@ export default function activate(orca) {
   });
 
   orca.panels.handle('context.sessions', async (input = {}, { signal }) => {
-    const hostSessions = await findHostSessions(orca, signal);
+    const [hostSessions, focusedWorkspaceId] = await Promise.all([
+      findHostSessions(orca, signal),
+      findFocusedWorkspaceId(orca, signal)
+    ]);
     setHostSessionSummaries(hostSessions);
-    const hostSessionId = hostSessions.find((session) => session.running)?.sessionId || '';
+    const hostSessionId = pickHostSessionId(hostSessions, focusedWorkspaceId);
     return listTelemetrySessions({
       query: input.query,
       limit: input.limit,

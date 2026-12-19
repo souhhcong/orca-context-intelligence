@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import activate from '../worker/main.mjs';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import activate, { pickHostSessionId } from '../worker/main.mjs';
 
 test('registers activity and context panel requests', async () => {
   const handlers = new Map();
@@ -54,4 +57,47 @@ test('reports when Orca does not offer Agent Session History', async () => {
 
   activate(orca);
   await assert.rejects(handler(undefined, { signal: new AbortController().signal }), /does not provide Agent Session History/);
+});
+
+test('follows the running session in the workspace Orca has focused', () => {
+  const sessions = [
+    { sessionId: 'other-newest', workspaceId: 'ws-b', running: true },
+    { sessionId: 'focused-done', workspaceId: 'ws-a', running: false },
+    { sessionId: 'focused-running', workspaceId: 'ws-a', running: true },
+    { sessionId: 'focused-older', workspaceId: 'ws-a', running: true }
+  ];
+  assert.equal(pickHostSessionId(sessions, 'ws-a'), 'focused-running');
+  assert.equal(pickHostSessionId(sessions, 'ws-b'), 'other-newest');
+  // A focused tab with nothing running (or no focus at all) keeps the newest running session.
+  assert.equal(pickHostSessionId(sessions, 'ws-c'), 'other-newest');
+  assert.equal(pickHostSessionId(sessions, ''), 'other-newest');
+  assert.equal(pickHostSessionId([{ sessionId: 'x', running: false }], ''), '');
+});
+
+test('asks Orca for the focused workspace when listing sessions', async () => {
+  const handlers = new Map();
+  const calls = [];
+  const orca = {
+    panels: { handle: (name, fn) => handlers.set(name, fn) },
+    host: {
+      has: (method) => ['agent.listSessions', 'workspace.readContext'].includes(method),
+      async call(method) {
+        calls.push(method);
+        if (method === 'workspace.readContext') return { workspaceId: 'ws-a', branch: 'main', displayName: 'A', terminals: [] };
+        return { truncated: false, sessions: [] };
+      }
+    },
+    log: () => {}
+  };
+  activate(orca);
+  // An empty home, so listing reads no real session files.
+  const previousHome = process.env.HOME;
+  process.env.HOME = mkdtempSync(join(tmpdir(), 'ci-worker-'));
+  try {
+    const result = await handlers.get('context.sessions')({ limit: 1 }, { signal: new AbortController().signal });
+    assert.deepEqual(calls.sort(), ['agent.listSessions', 'workspace.readContext']);
+    assert.equal(result.current, '');
+  } finally {
+    process.env.HOME = previousHome;
+  }
 });

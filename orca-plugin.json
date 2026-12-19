@@ -30,6 +30,9 @@
   "capabilities": [
     {
       "kind": "history:read"
+    },
+    {
+      "kind": "workspace:read"
     }
   ]
 }
