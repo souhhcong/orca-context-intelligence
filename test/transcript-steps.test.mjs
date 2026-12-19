@@ -177,6 +177,8 @@ test('a Claude Code snapshot has categories, compactions, Auto where it compacte
 
 test('maps Codex tools to the analyzer\'s', () => {
   assert.deepEqual(mapCodexTool('shell', { command: ['cat', 'a.ts'] }).args, { CommandLine: 'cat a.ts' });
+  assert.deepEqual(mapCodexTool('shell', { command: ['bash', '-lc', 'rg -n foo src'] }).args, { CommandLine: 'rg -n foo src' });
+  assert.deepEqual(mapCodexTool('local_shell', { command: ['/bin/zsh', '-c', 'ls'] }).args, { CommandLine: 'ls' });
   assert.deepEqual(mapCodexTool('exec_command', { cmd: 'rg foo' }).args, { CommandLine: 'rg foo' });
   assert.deepEqual(mapCodexTool('apply_patch', {}, '*** Begin Patch\n*** Add File: src/new.py\n+x\n*** End Patch').args, { TargetFile: 'src/new.py' });
   assert.deepEqual(mapCodexTool('exec', {}, "await eval(load('r'))('cd scripts && ls')").args, { CommandLine: 'cd scripts && ls' });

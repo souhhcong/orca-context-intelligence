@@ -387,7 +387,10 @@ export function mapCodexTool(name, args = {}, rawInput = '') {
     return toolCall('run_command', { CommandLine: command.trim() }, raw);
   }
   if (name === 'shell' || name === 'local_shell' || name === 'container.exec') {
-    const cmd = Array.isArray(args.command) ? args.command.join(' ') : args.command;
+    // Codex runs commands as ["bash", "-lc", "<command>"]: label the command, not the shell.
+    const argv = Array.isArray(args.command) ? args.command.map(String) : null;
+    const wrapped = argv && argv.length === 3 && /^(?:\/\S*\/)?(?:ba|z|da)?sh$/.test(argv[0]) && /^-l?c$/.test(argv[1]);
+    const cmd = wrapped ? argv[2] : argv ? argv.join(' ') : args.command;
     return toolCall('run_command', { CommandLine: cmd }, raw);
   }
   if (name === 'exec_command') return toolCall('run_command', { CommandLine: args.cmd ?? args.command }, raw);

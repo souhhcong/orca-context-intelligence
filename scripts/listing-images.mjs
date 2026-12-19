@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Renders the marketplace images (images/icon.png, cover.png, screenshot-*.png)
-// from the real panels, fed a made-up Claude Code session that goes through
-// the same parser and snapshot code as a live one. Nothing from this machine's
+// Renders the marketplace and README images (images/) from the real panels,
+// fed made-up Claude Code, Codex and Antigravity sessions that go through the
+// same parsers and snapshot code as live ones. Nothing from this machine's
 // agent history is read. Run: node scripts/listing-images.mjs [--panels-only]
 
 import '../test/isolate-env.mjs';
@@ -12,6 +12,8 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { parseClaudeFile } from '../vendor/orca-turn-metrics/src/adapters/claude.ts';
+import { parseCodexFile } from '../vendor/orca-turn-metrics/src/adapters/codex.ts';
+import { readDirectTranscriptSnapshot } from '../shared/antigravity-context/parser/snapshot.mjs';
 import { buildProviderSnapshot } from '../worker/telemetry.mjs';
 import { normalizeClaudeQuotaResponse } from '../worker/quota.mjs';
 import { summarizeSessions } from '../worker/summary.mjs';
@@ -22,29 +24,49 @@ const panelsOnly = process.argv.includes('--panels-only');
 const shotDir = panelsOnly ? join(tmpdir(), 'ci-listing-panels') : mkdtempSync(join(tmpdir(), 'ci-listing-'));
 mkdirSync(shotDir, { recursive: true });
 
-// ---- A made-up session --------------------------------------------------
+// ---- Made-up sessions --------------------------------------------------
+// One per agent, each through that agent's own parser: the panels show the
+// Overview on Claude Code (Opus 5.5, 1M window), History on Codex (GPT 6.3
+// Astra, a compaction mid-session) and Cache on Antigravity (Gemini 4 Neon,
+// pauses of many lengths).
 
 const NOW = Date.now();
-const SESSION = '3f6b2a10-8c4d-4e5f-9a1b-2c3d4e5f6a7b';
-const MODEL = 'claude-sonnet-4-5';
 const CHARS_PER_TOKEN = 3.8;
+const MINUTE = 60_000;
+const jsonl = (rows) => rows.map((row) => JSON.stringify(row)).join('\n') + '\n';
+const text = (tokens, fill = 'x') => fill.repeat(Math.round(tokens * CHARS_PER_TOKEN));
+const tokensOf = (value) => Math.ceil(String(value).length / CHARS_PER_TOKEN);
 
-function demoSession(dir) {
+/** Shift every row's `field` so the session's last row lands `ago` ms before now. */
+function endAgo(rows, field, ago) {
+  const last = Math.max(...rows.map((row) => Date.parse(row[field]) || 0));
+  const shift = NOW - ago - last;
+  for (const row of rows) if (row[field]) row[field] = new Date(Date.parse(row[field]) + shift).toISOString();
+}
+
+// -- Claude Code --
+
+const CLAUDE_SESSION = '3f6b2a10-8c4d-4e5f-9a1b-2c3d4e5f6a7b';
+const CLAUDE_MODEL = 'claude-opus-5-5';
+const CLAUDE_TITLE = 'Add per-customer rate limiting to the orders API';
+
+function claudeSession(dir) {
   const rows = [];
-  let clock = NOW - 95 * 60_000;
+  let clock = NOW - 3 * 60 * MINUTE;
   let context = 0; // tokens the next call reads
   let added = 0; // tokens added since the last call
   let n = 0;
+  // A long session on a 1M window: tool results three times this script's sizes.
+  const big = (tokens) => tokens * 3;
   const ts = () => new Date(clock).toISOString();
   const tick = (seconds) => { clock += seconds * 1000; };
-  const text = (tokens, fill = 'x') => fill.repeat(Math.round(tokens * CHARS_PER_TOKEN));
 
   const userSays = (message) => {
-    rows.push({ type: 'user', uuid: `u${n++}`, timestamp: ts(), sessionId: SESSION, cwd: '/work/acme-api', message: { role: 'user', content: message } });
-    added += Math.ceil(message.length / CHARS_PER_TOKEN);
+    rows.push({ type: 'user', uuid: `u${n++}`, timestamp: ts(), sessionId: CLAUDE_SESSION, cwd: '/work/acme-api', message: { role: 'user', content: message } });
+    added += tokensOf(message);
     tick(2);
   };
-  // One model call: `tools` are [name, input, resultTokens].
+  // One model call: `tools` are [name, input, resultTokens, extra].
   const call = ({ thinking = 0, say = '', tools = [], output = 400, expired = false } = {}) => {
     const id = `msg_${String(n++).padStart(3, '0')}`;
     const fresh = context + added;
@@ -57,18 +79,18 @@ function demoSession(dir) {
     const ids = tools.map((_, i) => `toolu_${id}_${i}`);
     tools.forEach(([name, input], i) => content.push({ type: 'tool_use', id: ids[i], name, input }));
     for (const block of content) {
-      rows.push({ type: 'assistant', uuid: `${id}-${rows.length}`, timestamp: ts(), sessionId: SESSION, message: { id, role: 'assistant', model: MODEL, content: [block], usage } });
+      rows.push({ type: 'assistant', uuid: `${id}-${rows.length}`, timestamp: ts(), sessionId: CLAUDE_SESSION, message: { id, role: 'assistant', model: CLAUDE_MODEL, content: [block], usage } });
     }
-    context = fresh + thinking + Math.ceil(say.length / CHARS_PER_TOKEN) + tools.length * 60;
+    context = fresh + thinking + tokensOf(say) + tools.length * 60;
     added = 0;
     tick(6);
-    tools.forEach(([name, , tokens, extra], i) => {
+    tools.forEach(([, , tokens, extra], i) => {
       rows.push({
-        type: 'user', uuid: `r${n++}`, timestamp: ts(), sessionId: SESSION,
-        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: ids[i], content: text(tokens) }] },
+        type: 'user', uuid: `r${n++}`, timestamp: ts(), sessionId: CLAUDE_SESSION,
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: ids[i], content: text(big(tokens)) }] },
         ...(extra || {})
       });
-      added += tokens;
+      added += big(tokens);
       tick(3);
     });
     tick(8);
@@ -79,23 +101,23 @@ function demoSession(dir) {
   userSays('Add per-customer rate limiting to the orders API. Limits come from the plan; return 429 with Retry-After.');
   call({ thinking: 900, tools: [['Grep', { pattern: 'router\\.(get|post)', path: 'src' }, 1_400], ['Read', { file_path: '/work/acme-api/src/routes/orders.ts' }, 5_200]] });
   call({ thinking: 600, tools: [['Read', { file_path: '/work/acme-api/src/middleware/auth.ts' }, 3_100], ['Read', { file_path: '/work/acme-api/src/plans/catalog.ts' }, 4_600]] });
-  call({ thinking: 700, tools: [['Agent', { description: 'Survey existing limiters', subagent_type: 'Explore', prompt: 'Find any rate limiting or throttling already in the repo and how Redis is used.' }, 1_900, { toolUseResult: { agentId: 'a7c1e0f4b2d9e8c6a', status: 'completed' } }]] });
+  call({ thinking: 700, tools: [['Agent', { description: 'Survey existing limiters', subagent_type: 'Explore', prompt: 'Find any rate limiting or throttling already in the repo and how Redis is used.' }, 600, { toolUseResult: { agentId: 'a7c1e0f4b2d9e8c6a', status: 'completed' } }]] });
   call({ thinking: 1_100, tools: [['Read', { file_path: '/work/acme-api/src/lib/redis.ts' }, 2_300], ['WebFetch', { url: 'https://datatracker.ietf.org/doc/html/rfc6585' }, 6_800]] });
-  call({ thinking: 1_400, output: 2_600, tools: [['Write', { file_path: '/work/acme-api/src/middleware/rate-limit.ts', content: text(1_900, 'c') }, 40]] });
-  call({ output: 900, tools: [['Edit', { file_path: '/work/acme-api/src/routes/orders.ts', old_string: 'router.post(', new_string: 'router.post(rateLimit(),' }, 60]] });
+  call({ thinking: 1_400, output: 2_600, tools: [['Write', { file_path: '/work/acme-api/src/middleware/rate-limit.ts', content: text(1_900, 'c') }, 20]] });
+  call({ output: 900, tools: [['Edit', { file_path: '/work/acme-api/src/routes/orders.ts', old_string: 'router.post(', new_string: 'router.post(rateLimit(),' }, 20]] });
   call({ tools: [['Bash', { command: 'pnpm test -- orders', description: 'Run the orders tests' }, 14_500]] });
-  call({ thinking: 1_800, output: 700, tools: [['Edit', { file_path: '/work/acme-api/src/middleware/rate-limit.ts', old_string: 'ttl', new_string: 'windowMs' }, 60]] });
+  call({ thinking: 1_800, output: 700, tools: [['Edit', { file_path: '/work/acme-api/src/middleware/rate-limit.ts', old_string: 'ttl', new_string: 'windowMs' }, 20]] });
   call({ tools: [['Bash', { command: 'pnpm test -- orders', description: 'Run the orders tests' }, 13_800]] });
   call({ say: 'Rate limiting is in: plans set the limit, Redis keeps the window, and the orders routes return 429 with Retry-After.', output: 520 });
 
   tick(7 * 60); // Away longer than the 5-minute cache.
   userSays('Also cover the webhooks routes, and add tests for the 429 path.');
   call({ expired: true, thinking: 800, tools: [['Read', { file_path: '/work/acme-api/src/routes/webhooks.ts' }, 6_100], ['Grep', { pattern: 'describe\\(', path: 'test' }, 2_200]] });
-  call({ output: 1_100, tools: [['Edit', { file_path: '/work/acme-api/src/routes/webhooks.ts', old_string: 'router.post(', new_string: 'router.post(rateLimit({ scope: "webhook" }),' }, 60]] });
-  call({ thinking: 1_200, output: 3_400, tools: [['Write', { file_path: '/work/acme-api/test/rate-limit.test.ts', content: text(2_600, 'c') }, 40]] });
+  call({ output: 1_100, tools: [['Edit', { file_path: '/work/acme-api/src/routes/webhooks.ts', old_string: 'router.post(', new_string: 'router.post(rateLimit({ scope: "webhook" }),' }, 20]] });
+  call({ thinking: 1_200, output: 3_400, tools: [['Write', { file_path: '/work/acme-api/test/rate-limit.test.ts', content: text(2_600, 'c') }, 20]] });
   call({ tools: [['Bash', { command: 'pnpm test', description: 'Run the whole suite' }, 24_000]] });
   call({ thinking: 2_100, tools: [['Read', { file_path: '/work/acme-api/test/helpers/clock.ts' }, 2_900], ['Read', { file_path: '/work/acme-api/test/fixtures/plans.json' }, 8_400]] });
-  call({ output: 800, tools: [['Edit', { file_path: '/work/acme-api/test/rate-limit.test.ts', old_string: 'Date.now()', new_string: 'clock.now()' }, 60]] });
+  call({ output: 800, tools: [['Edit', { file_path: '/work/acme-api/test/rate-limit.test.ts', old_string: 'Date.now()', new_string: 'clock.now()' }, 20]] });
   call({ tools: [['Bash', { command: 'pnpm test', description: 'Run the whole suite' }, 23_500]] });
   call({ tools: [['Bash', { command: 'pnpm lint && pnpm typecheck', description: 'Lint and typecheck' }, 6_400]] });
   call({ say: 'Webhooks are limited too, and 6 new tests cover the 429 path, Retry-After and plan upgrades.', output: 480 });
@@ -105,63 +127,230 @@ function demoSession(dir) {
   call({ thinking: 1_300, tools: [['Read', { file_path: '/work/acme-api/load/results/summary.json' }, 9_800]] });
   call({ say: 'The limits hold: at 3x the plan rate, 99.2% of excess requests got 429 and p95 latency stayed under 40 ms.', output: 640 });
 
-  // Move the session to end a minute ago.
-  const shift = NOW - 60_000 - clock;
-  for (const row of rows) row.timestamp = new Date(Date.parse(row.timestamp) + shift).toISOString();
-
-  const file = join(dir, `${SESSION}.jsonl`);
-  writeFileSync(file, rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  endAgo(rows, 'timestamp', MINUTE);
+  const file = join(dir, `${CLAUDE_SESSION}.jsonl`);
+  writeFileSync(file, jsonl(rows));
 
   // The Explore subagent's own transcript.
-  const children = join(dir, SESSION, 'subagents');
+  const children = join(dir, CLAUDE_SESSION, 'subagents');
   mkdirSync(children, { recursive: true });
   let childContext = 0;
-  const childRows = [{ type: 'user', isSidechain: true, uuid: 'c0', timestamp: new Date(NOW - 90 * 60_000).toISOString(), message: { role: 'user', content: 'Find any rate limiting.' } }];
+  const childRows = [{ type: 'user', isSidechain: true, uuid: 'c0', timestamp: new Date(NOW - 150 * MINUTE).toISOString(), message: { role: 'user', content: 'Find any rate limiting.' } }];
   [[9_000, 2_000], [2_800, 600], [4_100, 800], [1_500, 900]].forEach(([grow, output], i) => {
     childRows.push({
-      type: 'assistant', isSidechain: true, uuid: `c${i + 1}`, timestamp: new Date(NOW - (90 - i) * 60_000).toISOString(),
-      message: { id: `child_${i}`, role: 'assistant', model: 'claude-haiku-4-5', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 3, cache_creation_input_tokens: grow, cache_read_input_tokens: childContext, output_tokens: output } }
+      type: 'assistant', isSidechain: true, uuid: `c${i + 1}`, timestamp: new Date(NOW - (150 - i) * MINUTE).toISOString(),
+      message: { id: `child_${i}`, role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 3, cache_creation_input_tokens: grow, cache_read_input_tokens: childContext, output_tokens: output } }
     });
     childContext += grow;
   });
-  writeFileSync(join(children, 'agent-a7c1e0f4b2d9e8c6a.jsonl'), childRows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  writeFileSync(join(children, 'agent-a7c1e0f4b2d9e8c6a.jsonl'), jsonl(childRows));
+  return parseClaudeFile(file, NOW);
+}
+
+// -- Codex --
+
+const CODEX_SESSION = '019b2c3d-4e5f-7a6b-8c9d-0e1f2a3b4c5d';
+const CODEX_MODEL = 'gpt-6.3-astra';
+const CODEX_TITLE = 'Fix the flaky checkout test on CI';
+
+function codexSession(dir) {
+  const rows = [];
+  let clock = NOW - 80 * MINUTE;
+  let context = 0;
+  let added = 0;
+  let n = 0;
+  const ts = () => new Date(clock).toISOString();
+  const tick = (seconds) => { clock += seconds * 1000; };
+  const item = (payload) => rows.push({ type: 'response_item', timestamp: ts(), payload });
+
+  const userSays = (message) => {
+    item({ type: 'message', role: 'user', content: [{ type: 'input_text', text: message }] });
+    rows.push({ type: 'event_msg', timestamp: ts(), payload: { type: 'user_message', message } });
+    added += tokensOf(message);
+    tick(2);
+  };
+  // `tools` are ['sh', command, resultTokens] or ['patch', path, resultTokens].
+  const call = ({ reasoning = 0, say = '', tools = [], output = 300 } = {}) => {
+    n += 1;
+    if (reasoning) item({ type: 'reasoning', summary: [{ type: 'summary_text', text: text(reasoning, 'r') }] });
+    if (say) item({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: say }] });
+    tools.forEach(([kind, target], i) => {
+      const call_id = `call_${n}_${i}`;
+      if (kind === 'sh') item({ type: 'function_call', name: 'shell', call_id, arguments: JSON.stringify({ command: ['bash', '-lc', target] }) });
+      else item({ type: 'custom_tool_call', name: 'apply_patch', call_id, input: `*** Begin Patch\n*** Update File: ${target}\n@@\n-old\n+new\n*** End Patch` });
+    });
+    const input = context + added;
+    const usage = { input_tokens: input, cached_input_tokens: context, output_tokens: output, reasoning_output_tokens: reasoning, total_tokens: input + output };
+    rows.push({ type: 'token_usage_record', timestamp: ts(), payload: { response_id: `resp_${n}`, usage } });
+    rows.push({ type: 'event_msg', timestamp: ts(), payload: { type: 'token_count', info: { last_token_usage: usage, model_context_window: 258_400 } } });
+    context = input + reasoning + tokensOf(say) + tools.length * 40;
+    added = 0;
+    tick(5);
+    tools.forEach(([kind, , tokens], i) => {
+      const call_id = `call_${n}_${i}`;
+      item(kind === 'sh'
+        ? { type: 'function_call_output', call_id, output: text(tokens) }
+        : { type: 'custom_tool_call_output', call_id, output: text(tokens) });
+      added += tokens;
+      tick(kind === 'sh' ? 20 : 2);
+    });
+    tick(6);
+  };
+
+  rows.push({ type: 'session_meta', timestamp: ts(), payload: { id: CODEX_SESSION, cwd: '/work/shop-web', model_provider: 'openai' } });
+  rows.push({ type: 'turn_context', timestamp: ts(), payload: { model: CODEX_MODEL, effort: 'high', cwd: '/work/shop-web' } });
+  added = 11_500; // Codex's instructions and tools.
+  userSays('The checkout e2e test fails about 1 in 5 runs on CI. Find out why and fix it.');
+  call({ reasoning: 600, tools: [['sh', 'gh run list --workflow e2e --limit 20', 2_400]] });
+  call({ reasoning: 800, tools: [['sh', 'gh run view 8812 --log-failed', 31_000]] });
+  call({ reasoning: 1_200, tools: [['sh', "sed -n '1,240p' e2e/checkout.spec.ts", 6_800]] });
+  call({ reasoning: 900, tools: [['sh', 'rg -n "waitForTimeout|setTimeout" e2e src/checkout', 3_900]] });
+  call({ reasoning: 1_500, tools: [['sh', "sed -n '1,320p' src/checkout/PaymentStep.tsx", 9_200]] });
+  call({ reasoning: 700, tools: [['sh', 'pnpm playwright test e2e/checkout.spec.ts --repeat-each 20', 42_000]] });
+  call({ reasoning: 2_400, say: 'The test clicks Pay before the payment iframe reports ready, so it races the Stripe mock.', output: 900, tools: [['patch', 'e2e/checkout.spec.ts', 120]] });
+  call({ reasoning: 500, tools: [['sh', 'pnpm playwright test e2e/checkout.spec.ts --repeat-each 20', 38_500]] });
+  call({ reasoning: 1_800, tools: [['sh', "sed -n '1,200p' src/checkout/useStripeReady.ts", 5_600]] });
+  call({ reasoning: 1_100, output: 1_200, tools: [['patch', 'src/checkout/useStripeReady.ts', 120]] });
+  call({ reasoning: 400, tools: [['sh', 'pnpm playwright test e2e --repeat-each 10', 61_000]] });
+  call({ say: 'Fixed: the hook now resolves only after the iframe loads, and 200 runs passed.', output: 420 });
+
+  userSays('Nice. Can you also make the e2e job retry once and upload traces on failure?');
+  call({ reasoning: 700, tools: [['sh', 'cat .github/workflows/e2e.yml', 2_900]] });
+  call({ reasoning: 900, output: 700, tools: [['patch', '.github/workflows/e2e.yml', 120]] });
+
+  // Codex compacts the conversation on its own.
+  tick(20);
+  rows.push({ type: 'compacted', timestamp: ts(), payload: { message: '', replacement_history: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: text(4_200, 's') }] }] } });
+  context = 0;
+  added = 11_500 + 4_200;
+  tick(10);
+  call({ reasoning: 800, tools: [['sh', 'act -j e2e --dryrun', 7_400]] });
+  call({ reasoning: 700, tools: [['sh', 'gh workflow run e2e.yml --ref fix/checkout-race', 600]] });
+  call({ reasoning: 500, tools: [['sh', 'gh run watch --exit-status', 18_400]] });
+  call({ reasoning: 900, tools: [['sh', 'unzip -l trace-artifacts.zip && npx playwright show-trace --list trace.zip', 9_800]] });
+  call({ reasoning: 1_000, tools: [['sh', 'pnpm playwright test e2e --repeat-each 5', 29_000]] });
+  call({ reasoning: 600, tools: [['sh', "sed -n '1,160p' playwright.config.ts", 4_300]] });
+  call({ reasoning: 600, tools: [['sh', 'git diff --stat', 1_100]] });
+  call({ say: 'The e2e job now retries once and uploads traces when a test fails.', output: 380 });
+
+  endAgo(rows, 'timestamp', 4 * MINUTE);
+  const file = join(dir, `rollout-2026-12-19T10-00-00-${CODEX_SESSION}.jsonl`);
+  writeFileSync(file, jsonl(rows));
+  return parseCodexFile(file, NOW);
+}
+
+// -- Antigravity --
+
+const AGY_SESSION = '7d4e1c2b-9a8f-4e6d-b5c4-3a2b1c0d9e8f';
+const AGY_MODEL = 'gemini-4-neon-high';
+const AGY_TITLE = 'Write the migration guide for v3';
+
+function antigravitySession(dir) {
+  const steps = [];
+  let clock = NOW - 4 * 60 * MINUTE;
+  let context = 0;
+  let added = 0;
+  const ts = () => new Date(clock).toISOString();
+  const tick = (seconds) => { clock += seconds * 1000; };
+  const step = (fields) => steps.push({ step_index: steps.length, created_at: ts(), status: 'DONE', ...fields });
+
+  const userSays = (message) => {
+    step({ type: 'USER_INPUT', source: 'USER_EXPLICIT', content: message });
+    added += tokensOf(message);
+    tick(2);
+  };
+  // `tools` are [name, args, resultTokens]; `cold` loses the cache.
+  const call = ({ thinking = 0, say = '', tools = [], output = 300, cold = false } = {}) => {
+    const total = context + added;
+    step({
+      type: 'PLANNER_RESPONSE', model: AGY_MODEL,
+      input_tokens: cold ? total : added, cache_read_tokens: cold ? 0 : context, output_tokens: output,
+      thinking: thinking ? text(thinking, 't') : undefined, content: say || undefined,
+      tool_calls: tools.map(([name, args]) => ({ name, args }))
+    });
+    context = total + thinking + tokensOf(say) + tools.length * 50;
+    added = 0;
+    tick(4);
+    for (const [, , tokens] of tools) {
+      step({ type: 'TOOL_RESULT', content: text(tokens) });
+      added += tokens;
+      tick(2);
+    }
+  };
+  const view = (path, tokens) => ['view_file', { AbsolutePath: `/work/acme-sdk/${path}` }, tokens];
+  const run = (command, tokens) => ['run_command', { CommandLine: command }, tokens];
+  const edit = (path) => ['replace_file_content', { TargetFile: `/work/acme-sdk/${path}` }, 40];
+
+  added = 14_200;
+  userSays('Write docs/migrating-to-v3.md: every breaking change since v2.8, with before/after code.');
+  // Pauses of every length, so the cache's survival curve has shape: warm
+  // up to about five minutes, then gone.
+  const pauses = [20, 45, 90, 150, 30, 200, 260, 60, 380, 120, 540, 75, 240, 900, 40, 180, 420, 100, 280, 1500, 50];
+  const work = [
+    [view('CHANGELOG.md', 7_800)], [run('git log v2.8.0..HEAD --oneline', 3_100)], [view('src/client.ts', 9_400)],
+    [view('src/auth/index.ts', 4_200)], [run('rg -n "@deprecated" src', 2_600)], [view('src/errors.ts', 3_300)],
+    [edit('docs/migrating-to-v3.md')], [view('examples/node/basic.ts', 2_100)], [run('pnpm build && pnpm test', 12_500)],
+    [view('src/pagination.ts', 5_900)], [edit('docs/migrating-to-v3.md')], [view('src/retry.ts', 3_800)],
+    [run('pnpm typecheck', 4_400)], [view('docs/v2/configuration.md', 6_700)], [edit('docs/migrating-to-v3.md')],
+    [run('pnpm docs:check', 2_900)], [view('src/webhooks/verify.ts', 3_500)], [edit('docs/migrating-to-v3.md')],
+    [run('pnpm test -- docs', 6_100)], [view('docs/migrating-to-v3.md', 5_200)], [edit('docs/migrating-to-v3.md')]
+  ];
+  call({ thinking: 1_200, tools: work[0] });
+  work.slice(1).forEach((tools, i) => {
+    const pause = pauses[i];
+    tick(pause);
+    if (pause > 120 && i % 3 === 0) userSays('Keep going.');
+    call({ thinking: 400 + (i % 4) * 300, tools, output: 250 + (i % 3) * 400, cold: pause > 300 });
+  });
+  tick(30);
+  call({ say: 'docs/migrating-to-v3.md covers all 14 breaking changes with before/after code.', output: 520 });
+
+  endAgo(steps, 'created_at', 2 * MINUTE);
+  const brain = join(dir, '.gemini', 'antigravity-cli', 'brain', AGY_SESSION, '.system_generated', 'logs');
+  mkdirSync(brain, { recursive: true });
+  const file = join(brain, 'transcript_full.jsonl');
+  writeFileSync(file, jsonl(steps));
   return file;
 }
 
 function demoData() {
   const dir = mkdtempSync(join(tmpdir(), 'ci-listing-session-'));
   try {
-    const session = parseClaudeFile(demoSession(dir), NOW);
     const quota = normalizeClaudeQuotaResponse({
       five_hour: { utilization: 38, resets_at: new Date(NOW + 2.4 * 3_600_000).toISOString() },
       seven_day: { utilization: 61, resets_at: new Date(NOW + 3.2 * 86_400_000).toISOString() }
     }, NOW);
-    const conversationId = `claude|${SESSION}`;
-    const snapshot = buildProviderSnapshot(session, conversationId, '', { accountQuota: quota });
-    snapshot.title = 'Add per-customer rate limiting to the orders API';
-    const minutes = (m) => NOW - m * 60_000;
+    const claude = { conversationId: `claude|${CLAUDE_SESSION}`, title: CLAUDE_TITLE };
+    claude.snapshot = buildProviderSnapshot(claudeSession(dir), claude.conversationId, '', { accountQuota: quota });
+    const codex = { conversationId: `codex|${CODEX_SESSION}`, title: CODEX_TITLE };
+    codex.snapshot = buildProviderSnapshot(codexSession(dir), codex.conversationId);
+    const antigravity = { conversationId: `antigravity|${AGY_SESSION}`, title: AGY_TITLE };
+    antigravity.snapshot = { ...readDirectTranscriptSnapshot(antigravitySession(dir), { home: dir }), conversationId: antigravity.conversationId, hasData: true };
+    for (const entry of [claude, codex, antigravity]) entry.snapshot.title = entry.title;
+
+    const minutes = (m) => NOW - m * MINUTE;
     const sessions = [
-      { id: conversationId, title: 'Add per-customer rate limiting to the orders API', mtimeMs: minutes(1), source: 'claude' },
-      { id: 'codex|0193a7b2-demo-0002', title: 'Fix the flaky checkout test on CI', mtimeMs: minutes(14), source: 'codex' },
+      { id: claude.conversationId, title: CLAUDE_TITLE, mtimeMs: minutes(1), source: 'claude' },
+      { id: antigravity.conversationId, title: AGY_TITLE, mtimeMs: minutes(2), source: 'antigravity' },
+      { id: codex.conversationId, title: CODEX_TITLE, mtimeMs: minutes(4), source: 'codex' },
       { id: 'claude|demo-0003', title: 'Move invoices to the new billing service', mtimeMs: minutes(52), source: 'claude' },
-      { id: 'gemini|demo-0004', title: 'Write the migration guide for v3', mtimeMs: minutes(180), source: 'gemini' },
       { id: 'codex|demo-0005', title: 'Profile the search endpoint', mtimeMs: minutes(26 * 60), source: 'codex' }
     ];
     const hostSession = (sessionId, title, agent, ago, messageCount, totalTokens, running = false) =>
       ({ sessionId, title, agent, updatedAt: minutes(ago), messageCount, totalTokens, running });
     const activity = summarizeSessions({
       sessions: [
-        hostSession(SESSION, 'Add per-customer rate limiting to the orders API', 'claude', 1, 64, 2_480_000, true),
-        hostSession('d2', 'Fix the flaky checkout test on CI', 'codex', 14, 38, 1_920_000, true),
+        hostSession(CLAUDE_SESSION, CLAUDE_TITLE, 'claude', 1, 64, 7_480_000, true),
+        hostSession(AGY_SESSION, AGY_TITLE, 'antigravity', 2, 47, 4_120_000, true),
+        hostSession(CODEX_SESSION, CODEX_TITLE, 'codex', 4, 38, 3_920_000, true),
         hostSession('d3', 'Move invoices to the new billing service', 'claude', 52, 112, 5_310_000),
-        hostSession('d4', 'Write the migration guide for v3', 'gemini', 180, 24, 760_000),
         hostSession('d5', 'Profile the search endpoint', 'codex', 26 * 60, 51, 2_050_000),
         hostSession('d6', 'Add dark mode to the dashboard', 'claude', 30 * 60, 87, 3_640_000),
         hostSession('d7', 'Upgrade to Node 24', 'opencode', 2 * 24 * 60, 19, 410_000),
-        hostSession('d8', 'Triage the Sentry errors from Friday', 'claude', 3 * 24 * 60, 33, 1_180_000)
+        hostSession('d8', 'Triage the Sentry errors from Friday', 'gemini', 3 * 24 * 60, 33, 1_180_000)
       ]
     });
-    return { conversationId, snapshot, sessions, activity };
+    return { sessions, activity, byTab: { overview: claude, history: codex, cache: antigravity }, claude };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -252,12 +441,14 @@ async function shootPanels(browser, base, data) {
   const shots = {};
   for (const theme of ['dark', 'light']) {
     const context = await browser.newContext({ viewport: { width: 440, height: 1000 }, deviceScaleFactor: 2, colorScheme: theme });
-    const page = await context.newPage();
-    await page.addInitScript(mockOrca, data);
-    await page.goto(`${base}/panel/index.html?orca-theme=${theme}&conversationId=${encodeURIComponent(data.conversationId)}`);
-    await page.locator('#model-name').waitFor();
-    await page.waitForTimeout(600);
     for (const tab of ['overview', 'history', 'cache']) {
+      // Each tab shows a different agent's session.
+      const { conversationId, snapshot } = data.byTab[tab];
+      const page = await context.newPage();
+      await page.addInitScript(mockOrca, { ...data, byTab: undefined, conversationId, snapshot });
+      await page.goto(`${base}/panel/index.html?orca-theme=${theme}&conversationId=${encodeURIComponent(conversationId)}`);
+      await page.locator('#model-name').waitFor();
+      await page.waitForTimeout(600);
       await page.locator(`#tabbtn-${tab}`).click();
       await page.waitForTimeout(500);
       const name = tab === 'overview' ? 'context' : tab;
@@ -269,10 +460,11 @@ async function shootPanels(browser, base, data) {
         mkdirSync(outDir, { recursive: true });
         await page.screenshot({ path: join(outDir, `preview-${tab}.png`), clip: { x: 0, y: 0, width: 440, height: PREVIEW_HEIGHT } });
       }
+      await page.close();
     }
     {
       const activity = await context.newPage();
-      await activity.addInitScript(mockOrca, data);
+      await activity.addInitScript(mockOrca, { ...data, byTab: undefined, ...data.byTab.overview });
       await activity.goto(`${base}/panel/activity.html?orca-theme=${theme}`);
       await activity.waitForTimeout(800);
       const path = join(shotDir, `activity-${theme}.png`);
