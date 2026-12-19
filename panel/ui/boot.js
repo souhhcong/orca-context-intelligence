@@ -150,6 +150,29 @@ setInterval(() => {
   if (!document.hidden && !state.pickedConv) requestSessions();
 }, HOST_SESSION_CHECK_MS);
 
+// Orca's events say nothing of a switch between two agent tabs of one
+// workspace, so ask which tab is focused (only inside Orca) and re-list the
+// sessions when it changes.
+let lastFocusKey = null;
+let focusInFlight = false;
+async function checkFocus() {
+  if (focusInFlight || document.hidden || state.pickedConv || window.sidecar?.host !== 'orca') return;
+  focusInFlight = true;
+  try {
+    const res = await apiFetch()('/api/focus');
+    if (!res.ok) return;
+    const focus = await res.json();
+    const key = `${focus?.workspaceId || ''}|${focus?.tabId || ''}|${focus?.sessionId || ''}`;
+    if (lastFocusKey !== null && key !== lastFocusKey) requestSessions();
+    lastFocusKey = key;
+  } catch {
+    // An older worker without context.focus: the timer above still follows.
+  } finally {
+    focusInFlight = false;
+  }
+}
+setInterval(checkFocus, FOCUS_CHECK_MS);
+
 poll().then(schedulePoll);
 requestSessions();
 if (typeof loadBeta === 'function') loadBeta();

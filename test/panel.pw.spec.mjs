@@ -50,7 +50,8 @@ function fixture({ source, model }) {
  * (see panel-server.mjs) and a window.orca whose `on` keeps the handlers, so
  * a test can fire host events with `window.__orcaEmit(name, payload)`.
  * `data.sessions`/`data.snapshots` stand in for the worker; a test can move
- * the host's current session with `window.__orcaHost.current = id`.
+ * the host's current session with `window.__orcaHost.current = id`, and the
+ * focused agent tab (what context.focus reports) with `__orcaHost.focus`.
  */
 async function openPanel(page, data, { theme = 'dark', pinUrl = true } = {}) {
   await page.addInitScript((value) => {
@@ -66,6 +67,9 @@ async function openPanel(page, data, { theme = 'dark', pinUrl = true } = {}) {
         async request(name, input) {
           if (name === 'context.snapshot') {
             return (value.snapshots || {})[input?.conversationId] || value.snapshot;
+          }
+          if (name === 'context.focus') {
+            return window.__orcaHost.focus || { workspaceId: '', tabId: '', sessionId: '' };
           }
           if (name === 'context.sessions') {
             const query = String(input?.query || '').toLowerCase();
@@ -164,6 +168,21 @@ test('switching panel tabs keeps the tracked session', async ({ page }) => {
   await expect(page.locator('#session-label')).toHaveText('Playwright session');
 });
 
+test('draws provider usage against the context window, not as a full bar', async ({ page }) => {
+  // 120 tokens of a 400K window: the bar is all but empty, the rest free.
+  await openPanel(page, fixture(models[2]));
+  const segs = page.locator('#seg-bar .seg');
+  await expect(segs).toHaveCount(1);
+  const filled = await page.evaluate(() => {
+    const bar = document.getElementById('seg-bar').getBoundingClientRect().width;
+    const seg = document.querySelector('#seg-bar .seg').getBoundingClientRect().width;
+    return seg / bar;
+  });
+  expect(filled).toBeLessThan(0.01);
+  await expect(page.locator('#breakdown .bd-row-free')).toBeVisible();
+  await expect(page.locator('#used-pct')).toHaveText('0% used');
+});
+
 test('follows the session of the workspace focused in Orca', async ({ page }) => {
   const first = fixture(models[0]);
   const second = fixture(models[2]);
@@ -197,3 +216,27 @@ test('follows the session of the workspace focused in Orca', async ({ page }) =>
   await page.waitForTimeout(300);
   await expect(page.locator('#model-name')).toHaveText(first.snapshot.modelName);
 });
+
+test('follows a switch between two agent tabs of one workspace', async ({ page }) => {
+  const first = fixture(models[0]);
+  const second = fixture(models[2]);
+  second.sessions[0].title = 'Codex tab';
+  const data = {
+    ...first,
+    sessions: [...first.sessions, ...second.sessions],
+    snapshots: { [first.conversationId]: first.snapshot, [second.conversationId]: second.snapshot }
+  };
+  await openPanel(page, data, { pinUrl: false });
+  await page.evaluate(() => { window.__orcaHost.focus = { workspaceId: 'ws', tabId: 'tab-claude', sessionId: 'a' }; });
+  await page.waitForTimeout(1200);
+
+  // No Orca event: only the focused tab changes (and with it the worker's pick).
+  await page.evaluate((id) => {
+    window.__orcaHost.current = id;
+    window.__orcaHost.focus = { workspaceId: 'ws', tabId: 'tab-codex', sessionId: 'b' };
+  }, second.conversationId);
+  // Well inside the 5 s session timer: the focus check did it.
+  await expect(page.locator('#model-name')).toHaveText(second.snapshot.modelName, { timeout: 2500 });
+  await expect(page.locator('#session-label')).toHaveText('Codex tab');
+});
+

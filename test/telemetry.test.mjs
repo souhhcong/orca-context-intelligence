@@ -1,3 +1,4 @@
+import './isolate-env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -245,4 +246,24 @@ test('keeps every listed Claude session parsed between scans', async (t) => {
   // An LRU smaller than the scan evicts every entry before it is read again.
   assert.ok(getClaudeCacheStats(files[0]), 'newest session is still cached');
   assert.ok(getClaudeCacheStats(files[count - 1]), 'oldest listed session is still cached');
+});
+
+test('knows the 1M window of Claude 4.6 and later', async () => {
+  const { inferModelContextLimit } = await import('../shared/antigravity-context/parser/models.mjs');
+  const cases = {
+    'claude-opus-5-5': 1_000_000,
+    'claude-sonnet-5-5': 1_000_000,
+    'claude-haiku-5-5': 1_000_000,
+    'claude-fable-5-2': 1_000_000,
+    'claude-opus-4-6': 1_000_000,
+    'claude-sonnet-4-6': 1_000_000,
+    'us.anthropic.claude-opus-4-6-v1': 1_000_000,
+    'claude-sonnet-4-5[1m]': 1_000_000,
+    'claude-sonnet-4-5': 200_000,
+    'claude-sonnet-4-5-20250929': 200_000,
+    'claude-opus-4-20250514': 200_000,
+    'claude-haiku-4-5': 200_000,
+    'claude-3-5-sonnet-20241022': 200_000
+  };
+  for (const [model, window] of Object.entries(cases)) assert.equal(inferModelContextLimit(model), window, model);
 });

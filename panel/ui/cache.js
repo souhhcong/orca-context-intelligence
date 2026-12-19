@@ -153,7 +153,10 @@ const HEADLINE_NOTE =
 const BREAKDOWN_NOTE =
   'Estimated share: tokens are attributed to categories heuristically, then scaled so the categories add up to the exact total of the last request.';
 
-function renderBreakdown(bd, limit, free, providerUsage = null) {
+// Provider usage splits the last request's input, so like the categories it is
+// drawn against the window; only an aggregate (context not measured) is drawn
+// against its own total.
+function renderBreakdown(bd, limit, free, providerUsage = null, measuredContext = true) {
   const segBar = $('seg-bar');
   const breakdownEl = $('breakdown');
   segBar.innerHTML = '';
@@ -184,7 +187,8 @@ function renderBreakdown(bd, limit, free, providerUsage = null) {
   const providerTotal = isProviderUsage
     ? active.reduce((sum, item) => sum + item.tokens, 0)
     : 0;
-  const barTotal = isProviderUsage ? providerTotal : limit;
+  const ofWindow = !isProviderUsage || measuredContext;
+  const barTotal = ofWindow ? limit : providerTotal;
 
   for (const item of active) {
     const seg = document.createElement('div');
@@ -211,7 +215,7 @@ function renderBreakdown(bd, limit, free, providerUsage = null) {
 
     const pctEl = document.createElement('span');
     pctEl.className = 'bd-pct num';
-    pctEl.textContent = fmtPct(item.tokens, isProviderUsage ? providerTotal : limit);
+    pctEl.textContent = fmtPct(item.tokens, barTotal);
 
     row.append(swatch, label, val, pctEl);
     row.title = isProviderUsage
@@ -235,7 +239,7 @@ function renderBreakdown(bd, limit, free, providerUsage = null) {
     breakdownEl.appendChild(row);
   }
 
-  if (!isProviderUsage) {
+  if (ofWindow) {
     const freeRow = document.createElement('div');
     freeRow.className = 'bd-row bd-row-free';
     freeRow.dataset.cat = 'free';

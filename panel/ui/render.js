@@ -59,8 +59,15 @@ function render(rawSnap) {
     const quotaLabel = snap.coverage.quota
       ? 'Account quota is available from the agent.'
       : snap.coverage.quotaReason || 'Account quota is unavailable for this source.';
-    coverageNote.textContent =
-      `${snap.coverage.source}: ${contextLabel} Prompt categories, tool attribution and subagent links are unavailable for this source. ${quotaLabel}`;
+    const missing = [
+      snap.coverage.breakdown === false && 'prompt categories',
+      snap.coverage.toolDetails === false && 'tool attribution',
+      snap.coverage.subagents === false && 'subagent links'
+    ].filter(Boolean);
+    const missingLabel = missing.length
+      ? ` ${missing.join(', ').replace(/^./, (c) => c.toUpperCase()).replace(/, ([^,]*)$/, ' and $1')} ${missing.length > 1 ? 'are' : 'is'} unavailable for this source.`
+      : '';
+    coverageNote.textContent = `${snap.coverage.source}: ${contextLabel}${missingLabel} ${quotaLabel}`;
     coverageNote.classList.remove('hidden');
   } else {
     coverageNote.classList.add('hidden');
@@ -98,7 +105,7 @@ function render(rawSnap) {
   const hasProviderUsage = snap.coverage?.breakdown === false && providerUsage;
   $('seg-bar').hidden = snap.coverage?.breakdown === false && !hasProviderUsage;
   $('breakdown').classList.toggle('hidden', snap.coverage?.breakdown === false && !hasProviderUsage);
-  if (hasProviderUsage) renderBreakdown(bd, limit, free, snap.providerUsage);
+  if (hasProviderUsage) renderBreakdown(bd, limit, free, snap.providerUsage, measuredContext);
   else if (snap.coverage?.breakdown !== false) renderBreakdown(bd, limit, free);
   else {
     $('seg-bar').replaceChildren();

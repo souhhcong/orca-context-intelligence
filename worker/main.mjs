@@ -1,5 +1,6 @@
 import { listTelemetrySessions, readTelemetrySnapshot, setHostSessionSummaries } from './telemetry.mjs';
 import { SESSION_LIMIT, summarizeSessions } from './summary.mjs';
+import { readOrcaFocus } from './orca-focus.mjs';
 import { getCachedAccountUsage } from '../shared/antigravity-context/parser.mjs';
 import { getCachedQuotaForSource, refreshQuotaForConversation } from './quota.mjs';
 
@@ -35,15 +36,16 @@ async function findFocusedWorkspaceId(orca, signal) {
 }
 
 /**
- * The session the meter follows: the newest one running in the workspace
- * Orca has focused (its tab), else the newest running anywhere. Orca names
- * no focused pane, so of two agents running in one workspace the one that
- * wrote last wins.
+ * The sessions the meter may follow, best first: those running in the
+ * workspace Orca has focused (its tab), else every running one. Orca tells
+ * plugins which workspace is focused but not which pane inside it, so with
+ * two agents open in one workspace the caller follows whichever transcript
+ * was written last (the agent in use).
  */
-export function pickHostSessionId(hostSessions, focusedWorkspaceId = '') {
-  const running = hostSessions.filter((session) => session.running);
-  const focused = focusedWorkspaceId && running.find((session) => session.workspaceId === focusedWorkspaceId);
-  return (focused || running[0])?.sessionId || '';
+export function pickHostSessionIds(hostSessions, focusedWorkspaceId = '') {
+  const running = hostSessions.filter((session) => session.running && typeof session.sessionId === 'string');
+  const focused = focusedWorkspaceId ? running.filter((session) => session.workspaceId === focusedWorkspaceId) : [];
+  return (focused.length > 0 ? focused : running).map((session) => session.sessionId);
 }
 
 export default function activate(orca) {
@@ -82,14 +84,26 @@ export default function activate(orca) {
       findFocusedWorkspaceId(orca, signal)
     ]);
     setHostSessionSummaries(hostSessions);
-    const hostSessionId = pickHostSessionId(hostSessions, focusedWorkspaceId);
+    const hostSessionIds = pickHostSessionIds(hostSessions, focusedWorkspaceId);
+    const focus = readOrcaFocus({ workspaceId: focusedWorkspaceId });
     return listTelemetrySessions({
       query: input.query,
       limit: input.limit,
       cursor: input.cursor,
       since: input.since,
       movedAfter: input.movedAfter,
-      hostSessionId
+      hostSessionIds,
+      focusedSessionId: focus?.sessionId,
+      focusedAgent: focus?.agent
     });
+  });
+
+  // Polled often by the panel: which agent tab Orca has focused, so a switch
+  // between two agents of one workspace shows within a second. Cheap (two
+  // small reads); the panel re-lists sessions only when this changes.
+  orca.panels.handle('context.focus', async (_input, { signal }) => {
+    const workspaceId = await findFocusedWorkspaceId(orca, signal);
+    const focus = readOrcaFocus({ workspaceId });
+    return { workspaceId, tabId: focus?.tabId || '', sessionId: focus?.sessionId || '' };
   });
 }

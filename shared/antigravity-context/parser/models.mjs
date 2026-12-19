@@ -68,6 +68,25 @@ export function formatHeaderModelName(plannerModel, executorModel, fallbackModel
 const GEMINI_ELEMENT_RE = /(?:^|[-_])(?:neon|carbon|helium|hydrogen|argon)(?:[-_]|$)/;
 
 /**
+ * Claude 4.6 and later (Opus, Sonnet, Haiku 5.x, Fable, Mythos) have a 1M
+ * window; earlier models 200K, unless the id names a 1M variant. A date
+ * suffix (claude-sonnet-4-5-20250929, claude-opus-4-20250514) is not a
+ * minor version.
+ * @param {string} m lower-case model id
+ */
+function claudeContextLimit(m) {
+  if (/-1m\b|\[1m\]/.test(m)) return 1_000_000;
+  if (/(?:^|[-_.])(?:fable|mythos)(?:[-_.]|$)/.test(m)) return 1_000_000;
+  const version = m.match(/(?:opus|sonnet|haiku)-(\d{1,2})(?!\d)(?:[-.](\d{1,2})(?!\d))?/);
+  if (version) {
+    const major = Number(version[1]);
+    const minor = Number(version[2] || 0);
+    if (major >= 5 || (major === 4 && minor >= 6)) return 1_000_000;
+  }
+  return 200_000;
+}
+
+/**
  * Infer a model's maximum context window size (in tokens) from its identifier.
  * @param {unknown} rawModel
  */
@@ -76,7 +95,7 @@ export function inferModelContextLimit(rawModel) {
   if (!m) return 200_000;
   if (/gemini-1\.5-pro/.test(m)) return 2_000_000;
   if (/gemini-(?:1\.5|2|2\.5|3|4)/.test(m) || GEMINI_ELEMENT_RE.test(m)) return 1_000_000;
-  if (/claude|(?:^|[-_])(?:opus|sonnet|haiku)(?:[-_]|$)/.test(m)) return /-1m\b/.test(m) ? 1_000_000 : 200_000;
+  if (/claude|(?:^|[-_])(?:opus|sonnet|haiku|fable|mythos)(?:[-_]|$)/.test(m)) return claudeContextLimit(m);
   if (/gpt-4\.1/.test(m)) return 1_000_000;
   if (/gpt-5/.test(m)) return 400_000;
   if (/\bo[134](?:-|$)/.test(m)) return 200_000;

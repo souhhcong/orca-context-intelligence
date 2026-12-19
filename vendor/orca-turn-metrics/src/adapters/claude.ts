@@ -233,7 +233,9 @@ function feedClaudeLine(state: ClaudeParseState, line: string): void {
 
   if (row.type !== 'assistant') return
   const msg = (row.message || {}) as Record<string, unknown>
-  const usage = msg.usage as Record<string, unknown> | undefined
+  // Claude Code writes `<synthetic>` messages itself (API errors, interrupts,
+  // "no response requested") with all-zero usage: no model was called.
+  const usage = msg.model === '<synthetic>' ? undefined : (msg.usage as Record<string, unknown> | undefined)
   const isToolUse = isClaudeToolUseMessage(msg)
   const isTerminal = isClaudeTerminalStopReason(msg)
   if (!usage) {
@@ -442,6 +444,7 @@ export function parseClaudeFile(filePath: string, mtimeMs: number): SessionMetri
   if (session?.sessionId) {
     claudeInternalIdIndex.set(session.sessionId.toLowerCase(), filePath)
   }
+  if (session) session.filePath = filePath
   return session
 }
 
@@ -450,6 +453,7 @@ export function parseQoderFile(filePath: string, mtimeMs: number): SessionMetric
   if (session?.sessionId) {
     qoderInternalIdIndex.set(session.sessionId.toLowerCase(), filePath)
   }
+  if (session) session.filePath = filePath
   return session
 }
 

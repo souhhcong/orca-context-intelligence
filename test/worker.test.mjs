@@ -1,9 +1,14 @@
+import './isolate-env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import activate, { pickHostSessionId } from '../worker/main.mjs';
+import activate, { pickHostSessionIds } from '../worker/main.mjs';
+import { listTelemetrySessions } from '../worker/telemetry.mjs';
+import { FIXTURES, SOURCE_ENV, clock } from './fixtures/sources.mjs';
+import { CLAUDE_TAB, CODEX_TAB, orcaData } from './fixtures/orca-state.mjs';
+
 
 test('registers activity and context panel requests', async () => {
   const handlers = new Map();
@@ -32,7 +37,7 @@ test('registers activity and context panel requests', async () => {
   };
 
   activate(orca);
-  assert.deepEqual([...handlers.keys()], ['activity.snapshot', 'context.snapshot', 'context.sessions']);
+  assert.deepEqual([...handlers.keys()], ['activity.snapshot', 'context.snapshot', 'context.sessions', 'context.focus']);
 
   const activity = await handlers.get('activity.snapshot')(undefined, {
     signal: abortController.signal
@@ -59,19 +64,42 @@ test('reports when Orca does not offer Agent Session History', async () => {
   await assert.rejects(handler(undefined, { signal: new AbortController().signal }), /does not provide Agent Session History/);
 });
 
-test('follows the running session in the workspace Orca has focused', () => {
+test('offers the sessions running in the workspace Orca has focused', () => {
   const sessions = [
     { sessionId: 'other-newest', workspaceId: 'ws-b', running: true },
     { sessionId: 'focused-done', workspaceId: 'ws-a', running: false },
     { sessionId: 'focused-running', workspaceId: 'ws-a', running: true },
     { sessionId: 'focused-older', workspaceId: 'ws-a', running: true }
   ];
-  assert.equal(pickHostSessionId(sessions, 'ws-a'), 'focused-running');
-  assert.equal(pickHostSessionId(sessions, 'ws-b'), 'other-newest');
-  // A focused tab with nothing running (or no focus at all) keeps the newest running session.
-  assert.equal(pickHostSessionId(sessions, 'ws-c'), 'other-newest');
-  assert.equal(pickHostSessionId(sessions, ''), 'other-newest');
-  assert.equal(pickHostSessionId([{ sessionId: 'x', running: false }], ''), '');
+  assert.deepEqual(pickHostSessionIds(sessions, 'ws-a'), ['focused-running', 'focused-older']);
+  assert.deepEqual(pickHostSessionIds(sessions, 'ws-b'), ['other-newest']);
+  // A focused tab with nothing running (or no focus at all) offers every running session.
+  assert.deepEqual(pickHostSessionIds(sessions, 'ws-c'), ['other-newest', 'focused-running', 'focused-older']);
+  assert.deepEqual(pickHostSessionIds(sessions, ''), ['other-newest', 'focused-running', 'focused-older']);
+  assert.deepEqual(pickHostSessionIds([{ sessionId: 'x', running: false }], ''), []);
+});
+
+test('of two agents open in one workspace, follows the one that wrote last', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ci-two-agents-'));
+  const saved = Object.fromEntries(SOURCE_ENV.map((name) => [name, process.env[name]]));
+  for (const name of SOURCE_ENV) delete process.env[name];
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(home, { recursive: true, force: true });
+  });
+  const fixture = (source) => FIXTURES.find((entry) => entry.source === source);
+  const now = Date.now();
+  const claudeId = fixture('claude').write(home, clock(now - 60 * 60_000));
+  const codexId = fixture('codex').write(home, clock(now));
+  const hostSessionIds = [claudeId, codexId];
+  // Orca lists the Claude chat first; the Codex transcript is the fresher one.
+  assert.equal(listTelemetrySessions({ homeDir: home, limit: 0, hostSessionIds }).current, `codex|${encodeURIComponent(codexId)}`);
+  // The user switches back and prompts Claude: its transcript is now the newest.
+  fixture('claude').write(home, clock(now + 60 * 60_000));
+  assert.equal(listTelemetrySessions({ homeDir: home, limit: 0, hostSessionIds }).current, `claude|${encodeURIComponent(claudeId)}`);
 });
 
 test('asks Orca for the focused workspace when listing sessions', async () => {
@@ -100,4 +128,57 @@ test('asks Orca for the focused workspace when listing sessions', async () => {
   } finally {
     process.env.HOME = previousHome;
   }
+});
+
+test('follows the agent tab Orca has focused, over the fresher transcript', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ci-focused-tab-'));
+  const saved = { HOME: process.env.HOME, ORCA_USER_DATA_PATH: process.env.ORCA_USER_DATA_PATH };
+  const savedSources = Object.fromEntries(SOURCE_ENV.map((name) => [name, process.env[name]]));
+  for (const name of SOURCE_ENV) delete process.env[name];
+  t.after(() => {
+    for (const [name, value] of Object.entries({ ...savedSources, ...saved })) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(home, { recursive: true, force: true });
+  });
+  const fixture = (source) => FIXTURES.find((entry) => entry.source === source);
+  const now = Date.now();
+  const claudeId = fixture('claude').write(home, clock(now - 60 * 60_000));
+  const codexId = fixture('codex').write(home, clock(now));
+  process.env.HOME = home;
+
+  const handlers = new Map();
+  const orca = {
+    panels: { handle: (name, fn) => handlers.set(name, fn) },
+    host: {
+      has: (method) => ['agent.listSessions', 'workspace.readContext'].includes(method),
+      async call(method) {
+        if (method === 'workspace.readContext') return { workspaceId: 'identity:wt2:local:inst-demo', terminals: [] };
+        return {
+          truncated: false,
+          sessions: [
+            { sessionId: codexId, agent: 'codex', workspaceId: 'identity:wt2:local:inst-demo', running: true },
+            { sessionId: claudeId, agent: 'claude', workspaceId: 'identity:wt2:local:inst-demo', running: true }
+          ]
+        };
+      }
+    },
+    log: () => {}
+  };
+  activate(orca);
+  const signal = new AbortController().signal;
+  const nativeIds = { codex: codexId, claude: claudeId };
+
+  // The Claude tab is focused, though Codex wrote last.
+  process.env.ORCA_USER_DATA_PATH = orcaData(t, { activeTabId: CLAUDE_TAB.id, nativeIds });
+  assert.equal((await handlers.get('context.sessions')({ limit: 0 }, { signal })).current, `claude|${encodeURIComponent(claudeId)}`);
+  assert.deepEqual(await handlers.get('context.focus')({}, { signal }), {
+    workspaceId: 'identity:wt2:local:inst-demo', tabId: CLAUDE_TAB.id, sessionId: claudeId
+  });
+
+  // The user clicks the Codex tab.
+  process.env.ORCA_USER_DATA_PATH = orcaData(t, { activeTabId: CODEX_TAB.id, nativeIds });
+  assert.equal((await handlers.get('context.sessions')({ limit: 0 }, { signal })).current, `codex|${encodeURIComponent(codexId)}`);
+  assert.equal((await handlers.get('context.focus')({}, { signal })).tabId, CODEX_TAB.id);
 });

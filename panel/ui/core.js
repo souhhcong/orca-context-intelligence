@@ -3,6 +3,9 @@
 const POLL_VISIBLE_MS = 1500;
 const POLL_HIDDEN_MS = 5000;
 const HOST_SESSION_CHECK_MS = 5000;
+// How often to ask which agent tab Orca has focused (a cheap request; Orca
+// itself saves a tab switch 0.4-1.2 s after the click).
+const FOCUS_CHECK_MS = 250;
 // Sessions per page in the session picker (the hosts list the same number by
 // default).
 const SESSION_PAGE = 20;
@@ -489,6 +492,10 @@ function autoLimitText(snap, limit) {
   const auto = Number(snap?.autoCompactLimit) || 0;
   if (auto > 0 && auto === limit) {
     const windowTokens = Number(snap?.modelContextLimit) || 0;
+    if (snap?.autoCompactSource === 'observed') {
+      const agent = snap?.coverage?.source || 'The agent';
+      return `Auto (${fmtLimit(limit)}): ${agent} compacted on its own at this size${windowTokens > auto ? ` (the model's window is ${fmtLimit(windowTokens)})` : ''}`;
+    }
     const why =
       snap?.autoCompactSource === 'override'
         ? 'set by AGY_CLI_AUTO_COMPACT_OVERRIDE'

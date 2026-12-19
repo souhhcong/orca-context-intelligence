@@ -500,7 +500,7 @@ export interface SessionMetrics {
   /** Session-wide average speed across timed turns. */
   avgTps: number | null
   avgTtftMs: number | null
-  /** Recent turns (newest first, up to 30). */
+  /** Turns, newest first (up to MAX_KEPT_TURNS). */
   turns: TurnMetric[]
   /** Compact pre-truncation per-date/per-model usage buckets across the full session. */
   usageBuckets?: UsageBucket[]
@@ -528,6 +528,8 @@ export interface SessionMetrics {
   openTurnIndex?: number
   /** True only when adapter logs show an unclosed/in-progress turn (false for post-completion file-mtime tails). */
   hasLogRunningSignal?: boolean
+  /** The transcript this session was read from, for sources read from one file. */
+  filePath?: string
 }
 
 export type LiveRuntimeSource = 'log' | 'observed'

@@ -65,6 +65,28 @@ function allocateProportionally(total, weights, fallbackKey, keys = DYNAMIC_KEYS
 }
 
 /**
+ * A step's text length: the text itself, or (for steps converted from other
+ * agents' logs, which keep sizes rather than text) its `<field>_length`.
+ * @param {any} step
+ * @param {'content' | 'thinking'} field
+ */
+function textLength(step, field) {
+  const value = step?.[field];
+  if (typeof value === 'string') return Math.max(value.length, tokenCount(step?.[`${field}_length`]));
+  return tokenCount(step?.[`${field}_length`]);
+}
+
+/** A tool call's serialized size (its `json_length` when converted from another agent's log). */
+function toolCallLength(tc) {
+  if (Number.isFinite(tc?.json_length) && tc.json_length >= 0) return tc.json_length;
+  try {
+    return JSON.stringify(tc).length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * Parse a transcript JSONL string into context breakdown, cache metrics, top hogs, and turn history.
  * @param {unknown} text
  * @param {number} [fileSizeBytes]
@@ -160,7 +182,7 @@ export function analyzeTranscriptSteps(steps, _fileSizeBytes = 0, fallbackMtimeM
       const done =
         step.status === 'DONE' ||
         (Number.isFinite(step.output_tokens) && step.output_tokens > 0) ||
-        (typeof step.content === 'string' && step.content.length > 0);
+        textLength(step, 'content') > 0;
       if (!done) continue;
       // Compaction is not a mode change: when it lands mid-execution the
       // executor resumes the same plan, so the phase and its delegator carry
@@ -174,7 +196,7 @@ export function analyzeTranscriptSteps(steps, _fileSizeBytes = 0, fallbackMtimeM
       const summaryTokens =
         Number.isFinite(step.output_tokens) && step.output_tokens > 0
           ? tokenCount(step.output_tokens)
-          : Math.ceil((typeof step.content === 'string' ? step.content.length : 0) / 3.8);
+          : Math.ceil(textLength(step, 'content') / 3.8);
       for (const k of DYNAMIC_KEYS) {
         buckets[k] = 0;
       }
@@ -268,7 +290,7 @@ export function analyzeTranscriptSteps(steps, _fileSizeBytes = 0, fallbackMtimeM
     for (let k = 0; k < between.length; k++) {
       const s = between[k];
       const isUser = s.type === 'USER_INPUT' || s.source === 'USER_EXPLICIT';
-      const contentLen = typeof s.content === 'string' ? s.content.length : 0;
+      const contentLen = textLength(s, 'content');
       if (isUser) {
         const mediaCount = Array.isArray(s.media) ? s.media.length : 0;
         est.userMessages += Math.ceil(contentLen / 3.5) + mediaCount * 258;
@@ -301,18 +323,13 @@ export function analyzeTranscriptSteps(steps, _fileSizeBytes = 0, fallbackMtimeM
     }
 
     if (prevStep) {
-      const rawThinkingLen = typeof prevStep.thinking === 'string' ? prevStep.thinking.length : 0;
-      const contentLen = typeof prevStep.content === 'string' ? prevStep.content.length : 0;
+      const rawThinkingLen = textLength(prevStep, 'thinking');
+      const contentLen = textLength(prevStep, 'content');
       let assistantCallChars = 0;
       let planChars = 0;
 
       for (const tc of prevToolCalls) {
-        let tcLen = 0;
-        try {
-          tcLen = JSON.stringify(tc).length;
-        } catch {
-          tcLen = 0;
-        }
+        const tcLen = toolCallLength(tc);
         if (tc?.name === 'exit_plan_mode') {
           planChars += tcLen;
           const planEst = Math.ceil(tcLen / 3.5);

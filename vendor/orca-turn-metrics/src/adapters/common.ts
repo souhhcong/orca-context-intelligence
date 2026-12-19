@@ -1756,6 +1756,10 @@ export function resolveEffectiveUpdatedAt(
   return recorded > 0 ? recorded : fallbackMtimeMs
 }
 
+// User turns kept per session: every turn of any real session (a 168-turn
+// session keeps ~70 KB), bounded against a runaway log.
+export const MAX_KEPT_TURNS = 2000
+
 export function buildSessionMetrics(params: {
   source: AgentSource
   sessionId: string
@@ -2010,7 +2014,7 @@ export function buildSessionMetrics(params: {
     }
   }
 
-  // Aggregate active runtime across ALL completed reliable turns BEFORE truncating `turns` to 30.
+  // Aggregate active runtime across ALL completed reliable turns BEFORE truncating `turns` to MAX_KEPT_TURNS.
   const timedTurnCount = completedTurnWalls.length
   const allIntervals: Array<[number, number]> = []
   let allUnanchoredMs = 0
@@ -2064,7 +2068,7 @@ export function buildSessionMetrics(params: {
       ? ttftTurns.reduce((s, t) => s + (t.ttftMs || 0), 0) / ttftTurns.length
       : null
 
-  const turnsNewestFirst = [...turns].reverse().slice(0, 30)
+  const turnsNewestFirst = [...turns].reverse().slice(0, MAX_KEPT_TURNS)
   const effectiveTurnCount = Math.max(params.turnCount || 0, turns.length)
 
   const extra = params.extraSessionTotals
@@ -2081,7 +2085,7 @@ export function buildSessionMetrics(params: {
   const finalTotReas = extraReas > 0 ? Math.min(finalOut, totReas + extraReas) : totReas
 
   // Aggregate ALL per-call / per-turn usage into compact (localDate, model) buckets BEFORE
-  // truncating `turns` to 30 so multi-day, multi-model, and >30-turn sessions aggregate accurately.
+  // truncating `turns` to MAX_KEPT_TURNS so multi-day, multi-model and very long sessions aggregate accurately.
   const bucketMap = new Map<string, UsageBucket>()
   const unattr: UnattributedUsage = {
     input: 0,

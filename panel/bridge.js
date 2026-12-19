@@ -22,6 +22,9 @@ window.sidecar = {
         etag: url.searchParams.get('etag') || ''
       }));
     }
+    if (url.pathname === '/api/focus') {
+      return pluginResponse(await pluginRequest('context.focus', {}, 5_000));
+    }
     if (url.pathname === '/api/sessions') {
       const body = method === 'POST' && init.body ? JSON.parse(init.body) : {};
       const input = {

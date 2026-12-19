@@ -64,20 +64,30 @@ export function subagentSignature(links, dirs) {
  */
 
 /**
+ * A child transcript found for a link: where it is, its stat, and (for
+ * another agent's logs) how to analyze it. Without `analyze` the file is
+ * read as an Antigravity transcript.
+ * @typedef {{ path: string, stat: { ino: number, size: number, mtimeMs: number }, analyze?: () => ReturnType<typeof parseTranscript> }} ChildTranscript
+ */
+
+/**
  * Summarize the child transcripts a session's `invoke_subagent` calls created,
  * reading each from disk only when it changed. Kept apart from the parent's
  * context numbers: a child's tokens never sit in the parent's window.
- * @param {ReturnType<typeof import('./tools.mjs').findSubagentLinks>} [links]
- * @param {{ appDataDirs?: string[], pricing?: PricingOverrides }} [options]
+ * `resolveChild` finds a link's transcript for agents that keep subagent
+ * logs elsewhere (default: Antigravity's app data dirs).
+ * @param {Array<{ id: string, role?: string, type?: string, turn?: number }>} [links]
+ * @param {{ appDataDirs?: string[], pricing?: PricingOverrides, resolveChild?: (link: { id: string }) => ChildTranscript | null }} [options]
  */
-export function summarizeSubagents(links = [], { appDataDirs, pricing = {} } = {}) {
+export function summarizeSubagents(links = [], { appDataDirs, pricing = {}, resolveChild } = {}) {
   if (!Array.isArray(links) || links.length === 0) return null;
-  const dirs = appDataDirs || findAppDataDirs();
+  const dirs = resolveChild ? [] : appDataDirs || findAppDataDirs();
+  const resolve = resolveChild || ((/** @type {{ id: string }} */ link) => findTranscriptFile(link.id, dirs));
   /** @type {SubagentItem[]} */
   const items = [];
   for (const link of links.slice(0, MAX_SUBAGENTS)) {
     const base = { id: link.id, role: link.role || '', type: link.type || '', turn: link.turn ?? null };
-    const found = findTranscriptFile(link.id, dirs);
+    const found = resolve(link);
     if (!found) {
       items.push({ ...base, found: false, modelName: '', turns: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0, cacheRate: 0, peakContext: 0, cost: 0 });
       continue;
@@ -87,7 +97,9 @@ export function summarizeSubagents(links = [], { appDataDirs, pricing = {} } = {
     if (!entry || entry.key !== key) {
       let summary;
       try {
-        const snap = parseTranscript(readFileSync(found.path, 'utf-8'), found.stat.size, found.stat.mtimeMs);
+        const snap = 'analyze' in found && found.analyze
+          ? found.analyze()
+          : parseTranscript(readFileSync(found.path, 'utf-8'), found.stat.size, found.stat.mtimeMs);
         parserStats.siblingParses += 1;
         const real = snap.turns.filter((t) => !t.isCheckpoint);
         summary = {

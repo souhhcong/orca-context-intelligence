@@ -102,6 +102,8 @@ interface CodexParseState {
   firstVisibleTextTs: number
   lastTotalTokens: number
   seenTotals: Set<number>
+  /** The log has token_usage_record lines: its token_count lines repeat them. */
+  sawUsageRecord: boolean
   turnStartByNum: Map<number, number>
   turnEndByNum: Map<number, number>
   openTurnStartMs: number
@@ -122,6 +124,7 @@ function createCodexState(filePath: string): CodexParseState {
     firstVisibleTextTs: 0,
     lastTotalTokens: 0,
     seenTotals: new Set<number>(),
+    sawUsageRecord: false,
     turnStartByNum: new Map<number, number>(),
     turnEndByNum: new Map<number, number>(),
     openTurnStartMs: 0,
@@ -296,6 +299,7 @@ function feedCodexLine(state: CodexParseState, line: string): void {
   let cumTotal = 0
   let loggedCtxWindow: number | undefined
   if (row.type === 'token_usage_record') {
+    state.sawUsageRecord = true
     usage = payload.usage as Record<string, unknown> | undefined
     const threadUsage = payload.thread_token_usage as Record<string, unknown> | undefined
     cumTotal = Number(threadUsage?.total_tokens || 0)
@@ -304,6 +308,17 @@ function feedCodexLine(state: CodexParseState, line: string): void {
       parsePositiveContextWindow(payload.context_window)
   } else if (row.type === 'event_msg' && payload.type === 'token_count') {
     const info = payload.info as Record<string, unknown> | undefined
+    // Newer logs record each call twice, token_usage_record first. Their
+    // running totals part after a compaction (token_count leaves out the
+    // compaction request), so matching totals alone counts calls twice.
+    if (state.sawUsageRecord) {
+      const window = parsePositiveContextWindow(info?.model_context_window)
+      if (window !== undefined) {
+        state.contextWindowTokens = window
+        state.contextWindowModel = state.model
+      }
+      return
+    }
     usage = info?.last_token_usage as Record<string, unknown> | undefined
     const totUsage = info?.total_token_usage as Record<string, unknown> | undefined
     cumTotal = Number(totUsage?.total_tokens || 0)
@@ -444,6 +459,7 @@ export function parseCodexFile(filePath: string, mtimeMs: number): SessionMetric
   if (session?.sessionId) {
     codexInternalIdIndex.set(session.sessionId.toLowerCase(), filePath)
   }
+  if (session) session.filePath = filePath
   return session
 }
 
