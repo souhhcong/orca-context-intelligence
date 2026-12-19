@@ -154,7 +154,7 @@ const dshCache = new LruCache<
     openTurnIndex: number
     session: SessionMetrics | null
   }
->(150)
+>(300)
 const dshDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const dshInternalIdIndex = new InternalFileIdIndex(2048)
 

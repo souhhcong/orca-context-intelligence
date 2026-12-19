@@ -37,7 +37,7 @@ function parseTimestampAny(v: unknown): number {
  *    + agents/<main>/wire.jsonl + session_index.jsonl
  * ========================================================================== */
 
-const kimiCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(150)
+const kimiCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(300)
 const kimiDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const kimiInternalIdIndex = new InternalFileIdIndex(2048)
 
@@ -329,7 +329,7 @@ export function scanKimiSessions(
  *    ~/.local/share/muse/sessions/<id>/session.jsonl
  * ========================================================================== */
 
-const museCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(150)
+const museCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(300)
 const museDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const museInternalIdIndex = new InternalFileIdIndex(2048)
 
@@ -586,7 +586,7 @@ export function scanMuseSessions(
  *    or %APPDATA%/devin/cli/... or ~/.local/share/devin/cli/...
  * ========================================================================== */
 
-const devinCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(150)
+const devinCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(300)
 const devinDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const devinInternalIdIndex = new InternalFileIdIndex(2048)
 
@@ -799,7 +799,7 @@ export function scanDevinSessions(
  *    $JCODE_HOME/sessions/session_*.json or ~/.jcode/sessions/session_*.json
  * ========================================================================== */
 
-const jcodeCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(150)
+const jcodeCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(300)
 const jcodeDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const jcodeInternalIdIndex = new InternalFileIdIndex(2048)
 
@@ -973,7 +973,7 @@ export function scanJcodeSessions(
 //    ~/.factory/{sessions,projects}/**/*.jsonl + sibling <stem>.settings.json
 // ============================================================================
 
-const droidCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(150)
+const droidCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(300)
 const droidDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const droidInternalIdIndex = new InternalFileIdIndex(2048)
 

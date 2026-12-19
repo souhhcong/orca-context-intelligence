@@ -22,11 +22,11 @@ import {
   type TurnWallBound
 } from './common.ts'
 
-const geminiCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(150)
+const geminiCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(300)
 const geminiDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const geminiInternalIdIndex = new InternalFileIdIndex(2048)
 
-const qwenCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(150)
+const qwenCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(300)
 const qwenDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const qwenInternalIdIndex = new InternalFileIdIndex(2048)
 

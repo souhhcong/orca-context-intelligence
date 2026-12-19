@@ -393,7 +393,7 @@ function feedPiLine(state: PiParseState, line: string): void {
 
 function createPiFamilyCache(source: AgentSource, fallbackLabel: string) {
   return new IncrementalJsonlCache<PiParseState, PiCacheResult>({
-    maxEntries: 150,
+    maxEntries: 300,
     createState: createPiState,
     cloneState: clonePiState,
     feedLine: feedPiLine,

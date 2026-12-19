@@ -247,7 +247,7 @@ const sessionCache = new LruCache<
     openTurnIndex: number
     session: SessionMetrics | null
   }
->(150)
+>(300)
 const agyDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 
 export function clearAntigravityCache(): void {

@@ -1559,7 +1559,7 @@ export class IncrementalJsonlCache<TState, TResult> {
   constructor(opts: IncrementalJsonlOptions<TState, TResult>) {
     this.opts = opts
     this.readFn = opts.readSync ?? fs.readSync
-    this.cache = new LruCache(opts.maxEntries ?? 150)
+    this.cache = new LruCache(opts.maxEntries ?? 300)
   }
 
   get size(): number {

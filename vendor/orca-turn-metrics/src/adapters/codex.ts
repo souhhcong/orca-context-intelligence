@@ -376,7 +376,7 @@ function feedCodexLine(state: CodexParseState, line: string): void {
 }
 
 const codexCache = new IncrementalJsonlCache<CodexParseState, SessionMetrics | null>({
-  maxEntries: 150,
+  maxEntries: 300,
   createState: createCodexState,
   cloneState: cloneCodexState,
   feedLine: feedCodexLine,

@@ -1029,7 +1029,7 @@ function feedHermesJsonlLine(state: HermesFileState, line: string): void {
 }
 
 const hermesJsonlCache = new IncrementalJsonlCache<HermesFileState, SessionMetrics | null>({
-  maxEntries: 150,
+  maxEntries: 300,
   createState: createHermesFileState,
   cloneState: cloneHermesFileState,
   feedLine: feedHermesJsonlLine,
@@ -1065,7 +1065,7 @@ const hermesJsonlCache = new IncrementalJsonlCache<HermesFileState, SessionMetri
     cloneSessionMetrics(session, session ? Date.now() - session.updatedAt < 10_000 : undefined)
 })
 
-const hermesJsonCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(150)
+const hermesJsonCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(300)
 const hermesDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const hermesInternalIdIndex = new InternalFileIdIndex(2048)
 

@@ -352,7 +352,7 @@ function hydrateClaudeResult(cached: ClaudeCacheResult | null, nowMs = Date.now(
 
 function createClaudeFamilyCache(source: AgentSource, fallbackLabel: string) {
   return new IncrementalJsonlCache<ClaudeParseState, ClaudeCacheResult>({
-    maxEntries: 150,
+    maxEntries: 300,
     createState: createClaudeState,
     cloneState: cloneClaudeState,
     feedLine: feedClaudeLine,

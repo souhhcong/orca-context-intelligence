@@ -42,7 +42,7 @@ function extractCopilotFileIds(filePath: string): string[] {
   return out
 }
 
-const copilotCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(150)
+const copilotCache = new LruCache<string, { sig: string; session: SessionMetrics | null }>(300)
 const copilotDiscovery = new DirectoryDiscoveryCache(16, 10_000)
 const copilotInternalIdIndex = new InternalFileIdIndex(2048)
 
