@@ -224,7 +224,19 @@ export function parseCopilotFile(filePath: string, mtimeMs: number): SessionMetr
       continue
     }
 
-    if (evType === 'assistant.usage') {
+    // Per-call usage. Current Copilot CLI logs `session.usage_record` with the
+    // counts under `data.usage` (inputTokens includes cache reads and writes;
+    // reasoningTokens is part of outputTokens); older builds logged
+    // `assistant.usage` with the counts directly on `data`. The records add up
+    // to the session.shutdown modelMetrics, which only serve as a fallback.
+    const usageData =
+      evType === 'assistant.usage'
+        ? data
+        : evType === 'session.usage_record' && data.usage && typeof data.usage === 'object' && !Array.isArray(data.usage)
+          ? (data.usage as Record<string, unknown>)
+          : null
+    if (usageData) {
+      const data = usageData
       const uModel = normalizeModelName(typeof data.model === 'string' ? data.model : '') || model
       if (uModel) model = uModel
       const rawIn = Math.max(0, Number(data.inputTokens ?? data.input_tokens ?? 0))
@@ -268,7 +280,10 @@ export function parseCopilotFile(filePath: string, mtimeMs: number): SessionMetr
           cacheWrite,
           output,
           reasoning,
-          ttftMs: null,
+          ttftMs:
+            typeof data.timeToFirstTokenMs === 'number' && Number.isFinite(data.timeToFirstTokenMs) && data.timeToFirstTokenMs >= 0
+              ? Math.round(data.timeToFirstTokenMs)
+              : null,
           durMs
         })
       }

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scanGeminiSessions } from '../vendor/orca-turn-metrics/src/adapters/gemini.ts';
 import { isOpenClawTranscriptFile, scanOpenClawSessions } from '../vendor/orca-turn-metrics/src/adapters/pi.ts';
+import { scanCopilotSessions } from '../vendor/orca-turn-metrics/src/adapters/copilot.ts';
 
 function tempHome(t, prefix) {
   const home = mkdtempSync(join(tmpdir(), prefix));
@@ -138,4 +139,87 @@ test('OpenClaw ignores compaction checkpoints and trajectory files', (t) => {
   assert.equal(isOpenClawTranscriptFile('/h/.openclaw/agents/main/sessions/claw-1.trajectory.jsonl'), false);
   // Only a real UUID marks a checkpoint; a session id may contain ".checkpoint.".
   assert.equal(isOpenClawTranscriptFile('/h/.openclaw/agents/main/sessions/my.checkpoint.notes.jsonl'), true);
+});
+
+// Event names and fields as in current GitHub Copilot CLI logs
+// (~/.copilot/session-state/<id>/events.jsonl); numbers are made up.
+function copilotUsageRecord(msAgo, usage) {
+  return {
+    type: 'session.usage_record',
+    timestamp: iso(msAgo),
+    data: {
+      apiCallIdFromUsageId: 'same-for-every-record',
+      usage: { model: 'gpt-5.3-codex', initiator: 'agent', interactionType: 'conversation-agent', maxPromptTokens: 272_000, ...usage }
+    }
+  };
+}
+
+test('Copilot reads per-call session.usage_record events', (t) => {
+  const home = tempHome(t, 'copilot-');
+  const id = '1b087d44-eb9c-41cc-9f6c-2e22795cd065';
+  const dir = join(home, '.copilot', 'session-state', id);
+  mkdirSync(dir, { recursive: true });
+  const call1 = { inputTokens: 16_803, cacheReadTokens: 10_497, cacheWriteTokens: 6_303, outputTokens: 326, reasoningTokens: 228, duration: 3_949, timeToFirstTokenMs: 2_958.5 };
+  const call2 = { inputTokens: 18_288, cacheReadTokens: 16_800, cacheWriteTokens: 1_485, outputTokens: 504, reasoningTokens: 293, duration: 3_362, timeToFirstTokenMs: 3_330.0 };
+  const call3 = { inputTokens: 26_041, cacheReadTokens: 18_285, cacheWriteTokens: 7_753, outputTokens: 603, reasoningTokens: 411, duration: 5_874, timeToFirstTokenMs: 2_190.3 };
+  const sum = (k) => call1[k] + call2[k] + call3[k];
+  writeFileSync(join(dir, 'events.jsonl'), jsonl([
+    { type: 'session.start', timestamp: iso(60_000), data: { sessionId: id, startTime: iso(60_000), selectedModel: 'gpt-5.3-codex', context: { cwd: '/proj/copilot' } } },
+    { type: 'user.message', timestamp: iso(59_000), data: { content: 'Explain this file' } },
+    { type: 'assistant.turn_start', timestamp: iso(58_000), data: {} },
+    copilotUsageRecord(54_000, call1),
+    { type: 'assistant.turn_end', timestamp: iso(54_000), data: {} },
+    { type: 'user.message', timestamp: iso(40_000), data: { content: 'Now fix it' } },
+    { type: 'assistant.turn_start', timestamp: iso(39_000), data: {} },
+    copilotUsageRecord(35_000, call2),
+    { type: 'tool.execution_complete', timestamp: iso(30_000), data: {} },
+    { type: 'assistant.turn_start', timestamp: iso(30_000), data: {} },
+    copilotUsageRecord(24_000, call3),
+    // The shutdown summary repeats the same totals; it must not be added again.
+    {
+      type: 'session.shutdown',
+      timestamp: iso(20_000),
+      data: {
+        currentModel: 'gpt-5.3-codex',
+        accountingSnapshot: {},
+        modelMetrics: {
+          'gpt-5.3-codex': {
+            requests: { count: 3 },
+            usage: { inputTokens: sum('inputTokens'), cacheReadTokens: sum('cacheReadTokens'), cacheWriteTokens: sum('cacheWriteTokens'), outputTokens: sum('outputTokens'), reasoningTokens: sum('reasoningTokens') }
+          }
+        }
+      }
+    }
+  ]));
+
+  const [session] = scanCopilotSessions(home, 10, 86_400_000);
+  assert.equal(session.hasMeasuredContext, undefined, 'per-call context, not an aggregate');
+  assert.equal(session.turnCount, 2);
+  assert.equal(session.totals.input + session.totals.cached + session.totals.cacheWrite, sum('inputTokens'));
+  assert.equal(session.totals.cached, sum('cacheReadTokens'));
+  assert.equal(session.totals.output, sum('outputTokens'));
+  assert.equal(session.totals.reasoning, sum('reasoningTokens'));
+  assert.equal(session.latestContext.input + session.latestContext.cached + session.latestContext.cacheWrite, call3.inputTokens);
+  assert.equal(session.latestTurn.ttftMs, 3_330, 'first call of the latest turn');
+  const turn2 = session.turns.find((turn) => turn.turnIndex === 2);
+  assert.equal(turn2.entryCached, call2.cacheReadTokens);
+});
+
+test('Copilot falls back to shutdown totals when no per-call usage is logged', (t) => {
+  const home = tempHome(t, 'copilot-legacy-');
+  const dir = join(home, '.copilot', 'session-state', 'legacy-1');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'events.jsonl'), jsonl([
+    { type: 'session.start', timestamp: iso(30_000), data: { sessionId: 'legacy-1', selectedModel: 'gpt-5.3-codex' } },
+    { type: 'user.message', timestamp: iso(29_000), data: { content: 'Hi' } },
+    {
+      type: 'session.shutdown',
+      timestamp: iso(20_000),
+      data: { currentModel: 'gpt-5.3-codex', modelMetrics: { 'gpt-5.3-codex': { usage: { inputTokens: 22_858, cacheReadTokens: 10_000, cacheWriteTokens: 0, outputTokens: 139, reasoningTokens: 77 } } } }
+    }
+  ]));
+  const [session] = scanCopilotSessions(home, 10, 86_400_000);
+  assert.equal(session.hasMeasuredContext, false);
+  assert.equal(session.totals.input, 12_858);
+  assert.equal(session.totals.cached, 10_000);
 });
