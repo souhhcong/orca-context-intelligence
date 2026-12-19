@@ -81,3 +81,24 @@ test('context limit dropdown labels Auto with the active model default', () => {
     assert.equal(menu.options[0].classList.active, true, model);
   }
 });
+
+test('every element id the panel scripts look up exists in the page', () => {
+  const html = readFileSync(join(root, 'panel/index.html'), 'utf8');
+  const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
+  const scripts = ['boot', 'cache', 'cards', 'chart-hover', 'compaction', 'core', 'history-chart', 'render', 'sections', 'sessions', 'survival-chart']
+    .map((name) => readFileSync(join(root, `panel/ui/${name}.js`), 'utf8'));
+  // Ids the scripts create themselves.
+  for (const source of scripts) {
+    for (const m of source.matchAll(/setAttribute\('id',\s*'([^']+)'\)/g)) ids.add(m[1]);
+  }
+  const missing = new Set();
+  for (const source of scripts) {
+    for (const m of source.matchAll(/\$\('([^']+)'\)|getElementById\('([^']+)'\)/g)) {
+      const id = m[1] || m[2];
+      if (!ids.has(id)) missing.add(id);
+    }
+  }
+  // A missing id makes `$()` return null; optional chaining then skips the
+  // update silently (the hogs section could never be hidden).
+  assert.deepEqual([...missing], []);
+});
