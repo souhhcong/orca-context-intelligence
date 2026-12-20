@@ -1,4 +1,8 @@
-import { listTelemetrySessions, readTelemetrySnapshot, setHostSessionSummaries } from './telemetry.mjs';
+import { collectTelemetrySessions, listTelemetrySessions, readTelemetrySnapshot, setHostSessionSummaries, sourceBadge, sourceLabel } from './telemetry.mjs';
+import { summarizeStartup } from './startup.mjs';
+import { botForCwd, mascotCode, mascotImage, readOrcaBots } from './orca-bots.mjs';
+import { agentIcon } from './orca-agent-icons.mjs';
+import { loadPricingOverrides } from '../shared/antigravity-context/parser/pricing.mjs';
 import { SESSION_LIMIT, summarizeSessions } from './summary.mjs';
 import { readOrcaFocus } from './orca-focus.mjs';
 import { checkForUpdate, runUpdate } from './self-update.mjs';
@@ -51,7 +55,37 @@ export function pickHostSessionIds(hostSessions, focusedWorkspaceId = '') {
 
 export default function activate(orca) {
   orca.panels.handle('activity.snapshot', async (_input, { signal }) => {
-    return summarizeSessions(await readHostSessions(orca, signal));
+    const summary = summarizeSessions(await readHostSessions(orca, signal));
+    // Each agent's name and logo (as in Orca's sidebar), so rows show the logo.
+    const agentLabels = {};
+    const agentIcons = {};
+    for (const id of new Set([...summary.agents.map((agent) => agent.name), ...summary.sessions.map((session) => session.agent)])) {
+      agentLabels[id] = sourceLabel(id);
+      agentIcons[id] = agentIcon(id);
+    }
+    return { ...summary, agentLabels, agentIcons };
+  });
+
+  // Startup context per bot, from the agents' own logs: Orca's session
+  // history has no per-call figures.
+  orca.panels.handle('activity.startup', async () => {
+    const orcaBots = readOrcaBots();
+    const summary = summarizeStartup(collectTelemetrySessions(), {
+      sourceName: sourceLabel,
+      sourceBadge,
+      botFor: (session) => botForCwd(session.cwd, orcaBots),
+      overrides: loadPricingOverrides()
+    });
+    // Each picture once, read from the installed Orca app: a mascot per bot
+    // that wears one, and the agent's logo (as in Orca's sidebar) for the rest.
+    const avatars = {};
+    const agentIcons = {};
+    for (const row of summary.bots) {
+      const code = mascotCode(row.orcaBot?.avatar);
+      if (code && !(code in avatars)) avatars[code] = mascotImage(code);
+      if (!row.orcaBot && row.source && !(row.source in agentIcons)) agentIcons[row.source] = agentIcon(row.source);
+    }
+    return { ...summary, avatars, agentIcons };
   });
 
   orca.panels.handle('context.snapshot', async (input = {}) => {

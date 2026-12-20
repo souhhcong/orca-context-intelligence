@@ -14,7 +14,8 @@ import { chromium } from '@playwright/test';
 import { parseClaudeFile } from '../vendor/orca-turn-metrics/src/adapters/claude.ts';
 import { parseCodexFile } from '../vendor/orca-turn-metrics/src/adapters/codex.ts';
 import { readDirectTranscriptSnapshot } from '../shared/antigravity-context/parser/snapshot.mjs';
-import { buildProviderSnapshot } from '../worker/telemetry.mjs';
+import { buildProviderSnapshot, sourceLabel } from '../worker/telemetry.mjs';
+import { agentIcon } from '../worker/orca-agent-icons.mjs';
 import { normalizeClaudeQuotaResponse } from '../worker/quota.mjs';
 import { summarizeSessions } from '../worker/summary.mjs';
 
@@ -338,7 +339,7 @@ function demoData() {
     ];
     const hostSession = (sessionId, title, agent, ago, messageCount, totalTokens, running = false) =>
       ({ sessionId, title, agent, updatedAt: minutes(ago), messageCount, totalTokens, running });
-    const activity = summarizeSessions({
+    const hostActivity = summarizeSessions({
       sessions: [
         hostSession(CLAUDE_SESSION, CLAUDE_TITLE, 'claude', 1, 64, 7_480_000, true),
         hostSession(AGY_SESSION, AGY_TITLE, 'antigravity', 2, 47, 4_120_000, true),
@@ -350,7 +351,37 @@ function demoData() {
         hostSession('d8', 'Triage the Sentry errors from Friday', 'gemini', 3 * 24 * 60, 33, 1_180_000)
       ]
     });
-    return { sessions, activity, byTab: { overview: claude, history: codex, cache: antigravity }, claude };
+    // Agent names and logos, as the worker adds them (logos from the Orca installed here, if any).
+    const agentIds = [...new Set(hostActivity.agents.map((agent) => agent.name))];
+    const activity = {
+      ...hostActivity,
+      agentLabels: Object.fromEntries(agentIds.map((id) => [id, sourceLabel(id)])),
+      agentIcons: Object.fromEntries(agentIds.map((id) => [id, agentIcon(id)]))
+    };
+    const bot = (agent, folder, avgStartup, peerMedian, sessionCount, calls, share, cost, extra = {}) => ({
+      key: `${agent}|/work/${folder}`, agent, folder,
+      ...(agent === 'Codex' ? { source: 'codex', tag: 'CDX', color: '#34d399' } : { source: 'claude', tag: 'CC', color: '#ff8b6b' }), cwd: `/work/${folder}`, sessions: sessionCount, avgStartup,
+      maxStartup: avgStartup, latestStartup: avgStartup, updatedAt: NOW, calls, resentTokens: avgStartup * calls,
+      promptTokens: Math.round((avgStartup * calls) / share), share, cost, costEstimated: false,
+      peerBots: 3, peerMedian, ratio: avgStartup / peerMedian, heavy: avgStartup / peerMedian >= 2, ...extra
+    });
+    const startup = {
+      generatedAt: NOW,
+      botCount: 6,
+      heavyCount: 1,
+      skippedSessions: 2,
+      avatars: {},
+      agentIcons: { claude: agentIcon('claude'), codex: agentIcon('codex') },
+      bots: [
+        bot('Claude Code', 'orders-api', 61_400, 20_300, 4, 412, 0.38, 4.12, { maxStartup: 63_900 }),
+        bot('Claude Code', 'billing', 22_100, 20_300, 3, 288, 0.21, 1.34),
+        bot('Codex', 'search', 19_800, 18_600, 2, 154, 0.17, 0.62),
+        bot('Claude Code', 'dashboard', 20_300, 21_200, 2, 201, 0.19, 0.95),
+        bot('Codex', 'checkout', 18_600, 19_800, 3, 176, 0.15, 0.58),
+        bot('Claude Code', 'docs', 18_900, 21_200, 1, 64, 0.24, 0.31)
+      ]
+    };
+    return { sessions, activity, startup, byTab: { overview: claude, history: codex, cache: antigravity }, claude };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -410,6 +441,7 @@ function mockOrca(data) {
         if (name === 'context.snapshot') return data.snapshot;
         if (name === 'context.focus') return { workspaceId: '', tabId: '', sessionId: '' };
         if (name === 'activity.snapshot') return { ...data.activity, generatedAt: Date.now() };
+        if (name === 'activity.startup') return data.startup;
         if (name === 'context.sessions') {
           const query = String(input?.query || '').toLowerCase();
           return { sessions: data.sessions.filter((s) => s.title.toLowerCase().includes(query)), current: data.conversationId, asOf: Date.now(), hasMore: false };

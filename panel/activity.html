@@ -3,35 +3,66 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Agent Activity</title>
+    <title>Activity</title>
+    <!-- The Context panel's tokens and components, so both panels read as one. -->
+    <link rel="stylesheet" href="./styles.css">
     <link rel="stylesheet" href="./activity.css">
     <script src="./activity.js" defer></script>
   </head>
   <body>
-    <main>
-      <header>
-        <h1>Agent Activity</h1>
-        <button id="refresh" type="button">Refresh</button>
+    <main class="panel">
+      <header class="header">
+        <h1 class="title">Activity</h1>
+        <span class="activity-head">
+          <span id="updated" class="model-name num"></span>
+          <button id="refresh" type="button" class="icon-btn" aria-label="Refresh" title="Refresh">
+            <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89M13.5 2.5v3.5H10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </span>
       </header>
-      <p id="status" role="status">Loading Agent Session History…</p>
-      <section id="dashboard" hidden>
-        <div class="totals">
-          <article><span>Sessions</span><strong id="session-count">0</strong></article>
-          <article><span>Messages</span><strong id="message-count">0</strong></article>
-          <article><span>Tokens</span><strong id="token-count">0</strong></article>
-          <article><span>Running</span><strong id="running-count">0</strong></article>
-        </div>
-        <p id="truncated" class="notice" hidden>Orca limited the history returned. Totals include only the sessions provided by Orca.</p>
-        <section>
-          <h2>By agent</h2>
-          <div id="agents" class="agents"></div>
+
+      <div id="status" class="empty-state" role="status">
+        <div id="status-title" class="empty-title">Loading Agent Session History…</div>
+        <div id="status-sub" class="empty-sub hidden"></div>
+      </div>
+
+      <div id="dashboard" class="hidden">
+        <section class="usage-section" aria-label="Totals">
+          <div class="usage-row">
+            <span class="used-pct"><span id="token-count">0</span> tokens</span>
+            <span id="totals-meta" class="used-tokens num"></span>
+          </div>
+          <div id="agent-bar" class="seg-bar" role="img" aria-label="Tokens by agent"></div>
+          <p id="truncated" class="activity-note hidden">Orca limited the history it returned, so totals cover only the sessions it sent.</p>
         </section>
-        <section>
-          <h2>Recent sessions</h2>
-          <div id="sessions" class="sessions"></div>
+
+        <section id="sec-agents" class="collapsible" data-section="agents">
+          <button type="button" class="sec-toggle" aria-expanded="true" aria-controls="agents">
+            <svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="sec-title">By agent</span>
+            <span id="agents-meta" class="sec-meta num"></span>
+          </button>
+          <div id="agents" class="sec-body activity-list"></div>
         </section>
-        <footer id="updated"></footer>
-      </section>
+
+        <section id="sec-startup" class="collapsible hidden" data-section="startup">
+          <button type="button" class="sec-toggle" aria-expanded="true" aria-controls="startup" title="How much each bot loads before it answers your first message, and how that compares with the same agent's other bots. It is sent again with every request, so a big one costs on every turn.">
+            <svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="sec-title">Startup context by bot</span>
+            <span id="startup-meta" class="sec-meta num"></span>
+          </button>
+          <div id="startup" class="sec-body activity-list"></div>
+        </section>
+
+        <section id="sec-sessions" class="collapsible" data-section="sessions">
+          <button type="button" class="sec-toggle" aria-expanded="true" aria-controls="sessions">
+            <svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="sec-title">Recent sessions</span>
+            <span id="sessions-meta" class="sec-meta num"></span>
+          </button>
+          <div id="sessions" class="sec-body activity-list"></div>
+        </section>
+      </div>
     </main>
   </body>
 </html>

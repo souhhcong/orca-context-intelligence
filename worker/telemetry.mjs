@@ -7,7 +7,7 @@ import { isMeasuredTurn } from '../shared/antigravity-context/parser/transcript.
 import { statSync } from 'node:fs';
 import { collectAllSessions } from '../vendor/orca-turn-metrics/src/adapters/index.ts';
 import { defaultHomeDir } from '../vendor/orca-turn-metrics/src/adapters/common.ts';
-import { SOURCE_LABELS } from '../vendor/orca-turn-metrics/src/protocol.ts';
+import { ORCA_TUI_AGENT_NAMES, SOURCE_LABELS } from '../vendor/orca-turn-metrics/src/protocol.ts';
 import { getQuotaCapability } from './quota.mjs';
 import { STEP_SOURCES, readTranscriptSteps } from './transcript-steps.mjs';
 
@@ -64,6 +64,21 @@ function collectSessions(homeDir = defaultHomeDir()) {
     sessionCacheExpiresAt = Date.now() + SESSION_CACHE_MS;
   }
   return sessions;
+}
+
+/** Every local agent session the adapters read (cached for a second). */
+export function collectTelemetrySessions(homeDir = defaultHomeDir()) {
+  return collectSessions(homeDir);
+}
+
+export function sourceLabel(source) {
+  return SOURCE_LABELS[source]?.name || ORCA_TUI_AGENT_NAMES[source] || source;
+}
+
+/** An agent's short tag (CC, CDX, AGY…) and brand color, for its avatar. */
+export function sourceBadge(source) {
+  const label = SOURCE_LABELS[source];
+  return { tag: label?.tag || String(source || '?').slice(0, 3).toUpperCase(), color: label?.color || '' };
 }
 
 export function setHostSessionSummaries(sessions) {

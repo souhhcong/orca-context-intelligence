@@ -1,130 +1,370 @@
+/* The Activity panel's own rows. Tokens, type, the header, section toggles,
+   the segment bar and the empty state come from styles.css, shared with the
+   Context panel. Orca's tokens reach this file through those --cm-* names;
+   the --orca-* reads below are the panel's only direct ones. */
+
 :root {
-  /* Orca's design tokens (see styles.css): the person's theme colors and app font. */
-  color-scheme: light dark;
-  --muted: var(--orca-muted-foreground, color-mix(in srgb, currentColor 62%, transparent));
-  --line: var(--orca-border, color-mix(in srgb, currentColor 12%, transparent));
-  font: 13px/1.45 var(--orca-font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
-  color: var(--orca-foreground, #e8e8e8);
-  background: var(--orca-background, #171717);
+  --a-hot: var(--c-ttl-bust);
 }
 
-:root.light { color-scheme: light; }
-:root.dark { color-scheme: dark; }
-
-* { box-sizing: border-box; }
-
-body { margin: 0; }
-
-main {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 18px;
-}
-
-header {
-  display: flex;
+.activity-head {
+  align-self: center;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 6px;
+  min-width: 0;
 }
 
-h1, h2, p { margin: 0; }
-h1 { font-size: 18px; font-weight: 650; }
-h2 { margin-bottom: 10px; font-size: 14px; }
-
-button {
-  border: 1px solid var(--orca-input, color-mix(in srgb, currentColor 18%, transparent));
-  border-radius: 6px;
-  font: inherit;
-  padding: 6px 10px;
-  color: inherit;
-  background: transparent;
+.icon-btn {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--cm-fg-muted);
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-button:disabled { opacity: .55; cursor: default; }
-
-#status { color: var(--muted); }
-
-.totals {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 18px;
+.icon-btn:hover:not(:disabled) {
+  background: var(--cm-hover);
+  color: var(--cm-fg);
 }
 
-.totals article, .agent-row, .session-row {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--orca-card, color-mix(in srgb, currentColor 4%, transparent));
-  color: var(--orca-card-foreground, inherit);
+.icon-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
-.totals article {
-  display: grid;
-  gap: 3px;
-  padding: 10px;
+.icon-btn:disabled svg {
+  animation: activity-spin 900ms linear infinite;
 }
 
-.totals span, footer, .session-meta, .session-time, .agent-sessions {
-  color: var(--muted);
-  font-size: 11px;
+@keyframes activity-spin {
+  to { transform: rotate(360deg); }
 }
 
-.totals strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn:disabled svg { animation: none; }
+}
 
-section { margin-top: 20px; }
-.agents, .sessions { display: grid; gap: 8px; }
+.usage-section {
+  margin-bottom: 14px;
+}
 
+.seg-bar > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+}
+
+.activity-note {
+  margin: 6px 0 0;
+  color: var(--cm-fg-muted);
+  font-size: 12px;
+}
+
+.activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* By agent: logo, name, tokens, sessions, like the Context breakdown. */
 .agent-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 12px;
+  grid-template-columns: 16px minmax(0, 1fr) auto 72px;
   align-items: center;
-  padding: 9px 10px;
-}
-
-.agent-line, .session-labels {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
   gap: 8px;
+  padding: 3px 4px 3px 20px;
+  margin-right: -4px;
+  border-radius: 5px;
 }
 
-.agent-line strong, .session-labels strong { overflow: hidden; text-overflow: ellipsis; }
-.agent-line span { font-variant-numeric: tabular-nums; }
+.agent-row:hover {
+  background: var(--cm-hover);
+}
 
-.bar {
-  grid-column: 1 / -1;
-  height: 4px;
+/* An agent's logo, at Orca's sidebar size. */
+.agent-logo {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.agent-logo img {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+}
+
+.agent-logo.is-mono::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: var(--cm-fg);
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
+}
+
+/* The bar's color for this agent, under its logo. */
+.agent-logo.has-seg {
+  height: 18px;
+  align-content: start;
+}
+
+.agent-logo.has-seg::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--seg);
+}
+
+/* Recent sessions: the logo leads the title; a green dot on it while running. */
+.session-row .agent-logo {
+  margin-right: 7px;
+  vertical-align: -2px;
+}
+
+.agent-logo.is-running::before {
+  content: "";
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-ttl-warm);
+  box-shadow: 0 0 0 1.5px var(--cm-bg);
+}
+
+.agent-name {
+  color: var(--cm-fg-2);
+  white-space: nowrap;
   overflow: hidden;
-  border-radius: 4px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  text-overflow: ellipsis;
 }
 
-.bar-fill { display: block; height: 100%; background: var(--orca-primary, #6ea8fe); }
-.agent-sessions { grid-column: 2; grid-row: 1; white-space: nowrap; }
+.agent-tokens {
+  color: var(--cm-fg);
+  font-weight: 500;
+  text-align: right;
+}
 
-.session-row {
+.agent-sessions {
+  color: var(--cm-fg-muted);
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Two-line rows: startup bots and recent sessions. */
+.stack-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  padding: 10px;
+  column-gap: 12px;
+  row-gap: 1px;
+  padding: 4px 4px 4px 20px;
+  margin-right: -4px;
+  border-radius: 5px;
 }
 
-.session-main { min-width: 0; }
-.session-labels { justify-content: flex-start; }
-.session-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-title { color: inherit; font-size: 12px; margin-top: 2px; }
-.session-time { align-self: start; white-space: nowrap; }
-.live { color: var(--orca-primary, #6ea8fe); font-size: 10px; }
-.notice { margin-top: 10px; color: var(--muted); font-size: 11px; }
-footer { margin-top: 16px; }
+.stack-row:hover {
+  background: var(--cm-hover);
+}
 
-@media (max-width: 440px) {
-  main { padding: 14px; }
-  .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .session-row { gap: 8px; }
+.stack-title {
+  color: var(--cm-fg-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stack-value {
+  color: var(--cm-fg);
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stack-time {
+  color: var(--cm-fg-muted);
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stack-meta {
+  grid-column: 1 / -1;
+  color: var(--cm-fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Startup by bot: agent avatar, folder, ratio to its peers, startup size. */
+.bot-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto 52px;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 20px;
+  margin-right: -4px;
+  border-radius: 5px;
+}
+
+.bot-row:hover {
+  background: var(--cm-hover);
+}
+
+.bot-head,
+.bot-head:hover {
+  background: none;
+  padding-bottom: 1px;
+  color: var(--cm-fg-muted);
+  font-size: 12px;
+}
+
+.bot-head .bot-ratio,
+.bot-head .bot-value {
+  color: var(--cm-fg-muted);
+  font-weight: 400;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.bot-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.bot-avatar.is-bot {
+  color: #1f2126;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bot-avatar.is-bot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* An agent's logo at Orca's sidebar size; a one-color logo takes the panel's ink. */
+.bot-avatar.is-agent img {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+}
+
+.bot-avatar.is-mono::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: var(--cm-fg);
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
+}
+
+.bot-avatar.is-tag {
+  --agent: var(--cm-fg-muted);
+  width: auto;
+  justify-self: start;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 17px;
+  color: var(--cm-fg);
+  background: color-mix(in srgb, var(--agent) 26%, transparent);
+}
+
+.bot-name {
+  color: var(--cm-fg-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bot-ratio {
+  color: var(--cm-fg-muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.bot-value {
+  color: var(--cm-fg);
+  font-weight: 500;
+  text-align: right;
+}
+
+.bot-row.heavy .bot-ratio,
+.bot-row.heavy .bot-value {
+  color: var(--a-hot);
+  font-weight: 500;
+}
+
+.running-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  background: var(--c-ttl-warm);
+  vertical-align: middle;
+}
+
+.activity-empty {
+  padding: 3px 0 3px 20px;
+  color: var(--cm-fg-muted);
+  font-size: 12px;
+}
+
+#status .empty-sub {
+  margin-top: 2px;
+}
+
+#status.is-error .empty-title {
+  color: var(--cm-fg);
+}
+
+/* Orca's own destructive color, when it hands one over. */
+:root:has(style#orca-design-tokens) {
+  --a-hot: var(--orca-destructive, var(--c-ttl-bust));
+}
+
+.usage-section .used-pct {
+  flex: none;
+  white-space: nowrap;
+}
+
+.usage-section .used-tokens {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-row:has(.agent-logo) .stack-meta {
+  padding-left: 21px;
 }
